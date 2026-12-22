@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Eye, EyeOff, PlugZap, Plus, RefreshCw, SlidersHorizontal, Star, Trash2, X } from 'lucide-react'
-import type { ModelInfo, ModelProviderInfo, ModelVariantInfo } from '../types'
+import { Check, Cpu, Eye, EyeOff, PlugZap, Plus, RefreshCw, SlidersHorizontal, Star, Trash2, X } from 'lucide-react'
+import type { AgentEngineMode, ModelInfo, ModelProviderInfo, ModelVariantInfo, RuntimeEngineInfo } from '../types'
 import { formatError } from '../lib/errors'
 import { createProviderFromPreset, PROVIDER_PRESETS, REASONING_EFFORTS } from '../lib/model-presets'
 import { AntigravityAccountCard } from './AntigravityAccountCard'
@@ -131,6 +131,8 @@ export function ModelProvidersManager({
   const [defaultProviderId, setDefaultProviderId] = useState('')
   const [defaultModel, setDefaultModel] = useState('')
   const [agentModelSelection, setAgentModelSelection] = useState(false)
+  const [agentEngine, setAgentEngine] = useState<AgentEngineMode>('auto')
+  const [runtimeEngine, setRuntimeEngine] = useState<RuntimeEngineInfo | null>(null)
   const [showPresets, setShowPresets] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
   const [newModelInput, setNewModelInput] = useState('')
@@ -157,11 +159,13 @@ export function ModelProvidersManager({
     defPid: string,
     defModel: string,
     agentSel: boolean,
+    engine: AgentEngineMode,
   ) =>
     JSON.stringify({
       defPid,
       defModel,
       agentSel,
+      engine,
       providers: list.map((p) => ({
         id: p.id,
         name: p.name.trim(),
@@ -202,11 +206,15 @@ export function ModelProvidersManager({
         setDefaultProviderId(next.defaultProviderId)
         setDefaultModel(next.defaultModel)
         setAgentModelSelection(data.agent_model_selection === true)
+        const loadedEngine: AgentEngineMode = data.agent_engine || 'auto'
+        setAgentEngine(loadedEngine)
+        setRuntimeEngine(data.runtime_engine ?? null)
         savedSnapshot.current = serializeState(
           next.providers,
           next.defaultProviderId,
           next.defaultModel,
           data.agent_model_selection === true,
+          loadedEngine,
         )
         setLoaded(true)
       })
@@ -230,10 +238,10 @@ export function ModelProvidersManager({
   const dirty = useMemo(() => {
     if (!loaded || providers.length === 0) return false
     return (
-      serializeState(providers, defaultProviderId, defaultModel, agentModelSelection) !==
+      serializeState(providers, defaultProviderId, defaultModel, agentModelSelection, agentEngine) !==
       savedSnapshot.current
     )
-  }, [loaded, providers, defaultProviderId, defaultModel, agentModelSelection])
+  }, [loaded, providers, defaultProviderId, defaultModel, agentModelSelection, agentEngine])
   dirtyRef.current = dirty
 
   const requestClose = () => {
@@ -577,6 +585,7 @@ export function ModelProvidersManager({
           default_provider_id: resolvedDefProvider?.id,
           default_model: resolvedDefModel,
           agent_model_selection: agentModelSelection,
+          agent_engine: agentEngine,
           providers: normalizedProviders,
         }),
       })
@@ -584,17 +593,22 @@ export function ModelProvidersManager({
       if (!response.ok) {
         throw new Error(typeof data.detail === 'string' ? data.detail : '模型设置格式不正确')
       }
-      const refreshed = toDraftProviders(data as StoredSettings)
+      const savedData = data as StoredSettings
+      const refreshed = toDraftProviders(savedData)
+      const savedEngine: AgentEngineMode = savedData.agent_engine || 'auto'
       setProviders(refreshed.providers)
       setDefaultProviderId(refreshed.defaultProviderId)
       setDefaultModel(refreshed.defaultModel)
+      setAgentEngine(savedEngine)
+      setRuntimeEngine(savedData.runtime_engine ?? null)
       setNewModelInput('')
       setShowApiKey(false)
       savedSnapshot.current = serializeState(
         refreshed.providers,
         refreshed.defaultProviderId,
         refreshed.defaultModel,
-        (data as StoredSettings).agent_model_selection === true,
+        savedData.agent_model_selection === true,
+        savedEngine,
       )
       setSavedNotice('模型配置已保存，新任务立即生效。')
       onSaved(data as ModelInfo)
@@ -690,6 +704,77 @@ export function ModelProvidersManager({
 
         {loaded && activeProvider ? (
           <fieldset disabled={busy || running} className="model-manager-fieldset">
+          <section className="model-engine-card" aria-label="对话执行引擎">
+            <div className="model-engine-head">
+              <div className="model-engine-title">
+                <Cpu size={15} />
+                <strong>对话执行引擎（Agent Loop）</strong>
+              </div>
+              <div className="model-engine-pills">
+                <span className="model-engine-pill model-engine-pill--ok">NEXUS 原生 · 已就绪</span>
+                <span
+                  className={`model-engine-pill ${runtimeEngine?.codex_cli_available ? 'model-engine-pill--ok' : 'model-engine-pill--muted'}`}
+                  title={runtimeEngine?.codex_cli_path || '未检测到本机 codex 命令，自动模式下将无缝回退至 NEXUS 原生引擎'}
+                >
+                  Codex CLI · {runtimeEngine?.codex_cli_available ? '已检测' : '未安装'}
+                </span>
+                <span
+                  className={`model-engine-pill ${runtimeEngine?.agy_cli_available ? 'model-engine-pill--ok' : 'model-engine-pill--muted'}`}
+                >
+                  AGY CLI · {runtimeEngine?.agy_cli_available ? '已检测' : '未安装'}
+                </span>
+              </div>
+            </div>
+            <div className="model-engine-segmented" role="radiogroup" aria-label="选择对话执行引擎模式">
+              {(
+                [
+                  {
+                    id: 'auto',
+                    label: '自动路由（推荐）',
+                    desc: 'Codex 模型优先走 Codex CLI（未安装自动回退原生），AGY 走 AGY ACP，其余 API 模型走 NEXUS 原生',
+                  },
+                  {
+                    id: 'native',
+                    label: 'NEXUS 原生',
+                    desc: '所有非 AGY 模型均使用内置 Rust 原生 Loop（零外部 CLI 依赖，启动最快）',
+                  },
+                  {
+                    id: 'codex',
+                    label: 'Codex CLI',
+                    desc: '所有非 AGY 模型均走外部 codex app-server（需本机已安装 codex CLI）',
+                  },
+                ] as const
+              ).map((opt) => {
+                const selected = agentEngine === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className={`model-engine-option${selected ? ' selected' : ''}`}
+                    onClick={() => setAgentEngine(opt.id)}
+                  >
+                    <span className="model-engine-option-head">
+                      <strong>{opt.label}</strong>
+                      {selected ? <Check size={13} /> : null}
+                    </span>
+                    <small>{opt.desc}</small>
+                  </button>
+                )
+              })}
+            </div>
+            {runtimeEngine?.env_override ? (
+              <p className="model-engine-note model-engine-note--warn">
+                当前检测到环境变量 <code>NEXUS_ENGINE={runtimeEngine.env_override}</code>，运行时将优先按环境变量生效。
+              </p>
+            ) : agentEngine === 'codex' && runtimeEngine && !runtimeEngine.codex_cli_available ? (
+              <p className="model-engine-note model-engine-note--warn">
+                未检测到本机 <code>codex</code> CLI，若保存为「Codex CLI」模式，发起对话时将提示安装 <code>codex</code>；建议改用「自动路由」或「NEXUS 原生」。
+              </p>
+            ) : null}
+          </section>
+
           <div className="model-manager-layout">
             <aside className="model-provider-rail" aria-label="供应商列表">
               <div className="model-provider-rail-title">
@@ -758,7 +843,31 @@ export function ModelProvidersManager({
             <div className="model-provider-detail">
               <section className="model-card" aria-label="连接配置">
                 <div className="model-card-header">
-                  <h3>{activeProvider.name || '供应商连接'}</h3>
+                  <div className="model-card-title-group">
+                    <h3>{activeProvider.name || '供应商连接'}</h3>
+                    <span className="model-badge">
+                      {(() => {
+                        if (activeProvider.auth_mode === 'antigravity_acp') {
+                          return '路由：AGY ACP Loop'
+                        }
+                        const effectiveMode = runtimeEngine?.env_override || agentEngine
+                        const codexAvailable = runtimeEngine?.codex_cli_available === true
+                        const isCodexProvider =
+                          activeProvider.auth_mode === 'openai_native' ||
+                          activeProvider.models.some((m) => m.model.toLowerCase().includes('codex'))
+                        if (effectiveMode === 'native') return '路由：NEXUS 原生 Loop'
+                        if (effectiveMode === 'codex') {
+                          return codexAvailable ? '路由：Codex CLI Loop' : '路由：Codex CLI（未安装）'
+                        }
+                        if (isCodexProvider) {
+                          return codexAvailable
+                            ? '路由：Codex CLI Loop'
+                            : '路由：NEXUS 原生（Codex CLI 未安装，已自动回退）'
+                        }
+                        return '路由：NEXUS 原生 Loop'
+                      })()}
+                    </span>
+                  </div>
                   {providers.length > 1 ? (
                     <button
                       type="button"

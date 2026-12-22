@@ -45,6 +45,33 @@ pub enum OpenAiAuthSource {
     CodexCliShared,
 }
 
+/// Conversation agent loop routing preference.
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentEngineMode {
+    /// Three-tier automatic routing:
+    /// - Antigravity -> AGY ACP CLI loop
+    /// - OpenAI Native / Codex models -> external Codex CLI loop if installed,
+    ///   with graceful fallback to NEXUS built-in Rust native loop
+    /// - All other OpenAI-compatible API models -> NEXUS built-in Rust native loop
+    #[default]
+    Auto,
+    /// Force NEXUS built-in Rust native agent loop for all non-ACP models
+    Native,
+    /// Force external Codex CLI (`codex app-server`) loop for all non-ACP models
+    Codex,
+}
+
+impl AgentEngineMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Native => "native",
+            Self::Codex => "codex",
+        }
+    }
+}
+
 /// A standalone model provider entry with its own endpoint, secret, protocol,
 /// defaults, and enabled model list.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
@@ -148,6 +175,8 @@ pub struct ModelSettings {
     pub variants: Vec<ModelVariant>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub agent_model_selection: bool,
+    #[serde(default)]
+    pub agent_engine: AgentEngineMode,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub providers: Vec<ModelProviderConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,6 +218,7 @@ impl Default for ModelSettings {
             output_tokens: output(),
             variants: Vec::new(),
             agent_model_selection: false,
+            agent_engine: AgentEngineMode::Auto,
             providers: Vec::new(),
             default_provider_id: None,
         }
@@ -300,6 +330,7 @@ fn materialize_from_provider(
     provider: &ModelProviderConfig,
     variant: &ModelVariant,
     agent_model_selection: bool,
+    agent_engine: AgentEngineMode,
 ) -> ModelSettings {
     let context_tokens = variant.context_tokens.unwrap_or(provider.context_tokens);
     let output_tokens = variant
@@ -346,6 +377,7 @@ fn materialize_from_provider(
         output_tokens,
         variants,
         agent_model_selection,
+        agent_engine,
         providers: providers.to_vec(),
         default_provider_id: Some(provider.id.clone()),
     }
@@ -485,6 +517,7 @@ impl ModelSettings {
             "output_tokens": self.output_tokens,
             "variants": self.variants,
             "agent_model_selection": self.agent_model_selection,
+            "agent_engine": self.agent_engine,
             "default_provider_id": default_provider_id,
             "providers": providers,
         })
@@ -506,6 +539,7 @@ impl ModelSettings {
                     provider,
                     variant,
                     self.agent_model_selection,
+                    self.agent_engine,
                 ));
             }
             if let Some(default_id) = self.default_provider_id.as_deref()
@@ -517,6 +551,7 @@ impl ModelSettings {
                     provider,
                     variant,
                     self.agent_model_selection,
+                    self.agent_engine,
                 ));
             }
             for provider in &self.providers {
@@ -526,6 +561,7 @@ impl ModelSettings {
                         provider,
                         variant,
                         self.agent_model_selection,
+                        self.agent_engine,
                     ));
                 }
             }
@@ -599,6 +635,8 @@ impl ModelSettings {
             default_model: Option<String>,
             #[serde(default)]
             agent_model_selection: bool,
+            #[serde(default)]
+            agent_engine: Option<AgentEngineMode>,
         }
 
         let payload: MultiProviderPayload = serde_json::from_value(value)?;
@@ -750,6 +788,7 @@ impl ModelSettings {
             default_provider,
             default_variant,
             payload.agent_model_selection,
+            payload.agent_engine.unwrap_or(self.agent_engine),
         ))
     }
 
@@ -1223,6 +1262,47 @@ mod tests {
         let back = custom.select(Some("Gemini 4 Carbon"))?;
         assert!(back.is_antigravity_acp());
         assert_eq!(back.base_url, None);
+        Ok(())
+    }
+
+    #[test]
+    fn agent_engine_defaults_to_auto_and_persists_across_providers() -> Result<()> {
+        assert_eq!(ModelSettings::default().agent_engine, AgentEngineMode::Auto);
+        let saved = ModelSettings::default().updated(json!({
+            "multi_provider": true,
+            "default_provider_id": "codex",
+            "default_model": "gpt-5.4",
+            "agent_engine": "native",
+            "providers": [
+                {
+                    "id": "codex",
+                    "name": "OpenAI / Codex",
+                    "auth_mode": "openai_native",
+                    "context_tokens": 272000,
+                    "output_tokens": 16384,
+                    "models": [{"model": "gpt-5.4"}]
+                },
+                {
+                    "id": "deepseek",
+                    "name": "DeepSeek",
+                    "base_url": "https://api.deepseek.com/v1",
+                    "protocol": "chat",
+                    "context_tokens": 64000,
+                    "output_tokens": 8192,
+                    "models": [{"model": "deepseek-chat"}]
+                }
+            ]
+        }))?;
+        assert_eq!(saved.agent_engine, AgentEngineMode::Native);
+        assert_eq!(saved.public()["agent_engine"], "native");
+        assert_eq!(
+            saved.select(Some("deepseek-chat"))?.agent_engine,
+            AgentEngineMode::Native
+        );
+
+        let dir = tempfile::tempdir()?;
+        saved.save(dir.path())?;
+        assert_eq!(ModelSettings::load(dir.path())?.agent_engine, AgentEngineMode::Native);
         Ok(())
     }
 }

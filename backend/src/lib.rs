@@ -145,6 +145,7 @@ pub struct Workbench {
 /// Returns an empty `PathBuf` when not installed so Nexus still starts cleanly for
 /// Antigravity, browser/desktop tools, and direct OpenAI-compatible workflows.
 pub fn resolve_external_codex_binary() -> PathBuf {
+    let bin_name = if cfg!(windows) { "codex.exe" } else { "codex" };
     for env_key in ["NEXUS_CODEX_BIN", "WORKBENCH_CODEX_BIN"] {
         if let Ok(explicit) = std::env::var(env_key) {
             let p = PathBuf::from(explicit.trim());
@@ -154,7 +155,6 @@ pub fn resolve_external_codex_binary() -> PathBuf {
         }
     }
     if let Ok(path_var) = std::env::var("PATH") {
-        let bin_name = if cfg!(windows) { "codex.exe" } else { "codex" };
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join(bin_name);
             if candidate.is_file() {
@@ -162,25 +162,51 @@ pub fn resolve_external_codex_binary() -> PathBuf {
             }
         }
     }
-    for fallback in [
-        "/opt/homebrew/bin/codex",
-        "/usr/local/bin/codex",
-    ] {
+    for fallback in ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"] {
         let candidate = PathBuf::from(fallback);
         if candidate.is_file() {
             return candidate;
         }
     }
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        let candidate = home.join(".local/bin/codex");
-        if candidate.is_file() {
-            return candidate;
+        for rel in [
+            ".local/bin",
+            ".volta/bin",
+            ".bun/bin",
+            ".npm-global/bin",
+            "Library/pnpm",
+        ] {
+            let candidate = home.join(rel).join(bin_name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+        // Check NVM-managed Node installations (newest version first) for macOS GUI launches.
+        let nvm_root = home.join(".nvm/versions/node");
+        if let Ok(entries) = std::fs::read_dir(nvm_root) {
+            let mut versions: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect();
+            versions.sort();
+            for ver_dir in versions.into_iter().rev() {
+                let candidate = ver_dir.join("bin").join(bin_name);
+                if candidate.is_file() {
+                    return candidate;
+                }
+            }
         }
     }
     PathBuf::new()
 }
 
 impl Workbench {
+    pub fn effective_codex_binary(&self) -> Option<PathBuf> {
+        (!self.app_server_executable.as_os_str().is_empty()
+            && self.app_server_executable.is_file())
+        .then(|| self.app_server_executable.clone())
+    }
     pub fn receipt_ledger(&self, domain: &str) -> receipts::ReceiptLedger {
         receipts::ReceiptLedger::new(self.store.clone(), domain, self.boot_generation.clone())
     }

@@ -192,8 +192,25 @@ async fn events_stream(State(app): State<Arc<Workbench>>) -> Response {
     global_stream(app)
 }
 
+fn model_settings_payload(app: &Workbench, model: &crate::config::ModelSettings) -> Value {
+    let mut out = model.public();
+    let env_override = crate::runtime::env_engine_override();
+    let effective_mode = env_override.unwrap_or(model.agent_engine);
+    let codex_bin = app.effective_codex_binary();
+    let agy_available = crate::antigravity_auth::resolve_agy_binary().is_some();
+    out["runtime_engine"] = json!({
+        "env_override": env_override.map(crate::config::AgentEngineMode::as_str),
+        "effective_mode": effective_mode.as_str(),
+        "codex_cli_available": codex_bin.is_some(),
+        "codex_cli_path": codex_bin.as_ref().map(|p| p.display().to_string()),
+        "agy_cli_available": agy_available,
+    });
+    out
+}
+
 async fn get_model_settings(State(app): State<Arc<Workbench>>) -> AppResult<Response> {
-    Ok(reply(app.model.lock().await.public()))
+    let model = app.model.lock().await;
+    Ok(reply(model_settings_payload(&app, &model)))
 }
 
 async fn put_model_settings(
@@ -213,7 +230,7 @@ async fn put_model_settings(
     let next = current.updated(body)?;
     next.save(&app.data)?;
     *current = next;
-    Ok(reply(current.public()))
+    Ok(reply(model_settings_payload(&app, &current)))
 }
 
 async fn read_bounded_response(

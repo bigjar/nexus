@@ -181,6 +181,15 @@ export type ModelVariantInfo = {
 
 export type ProviderAuthMode = 'api_key' | 'openai_native' | 'antigravity_acp'
 export type OpenAiAuthSource = 'workbench_isolated' | 'codex_cli_shared'
+export type AgentEngineMode = 'auto' | 'native' | 'codex'
+
+export type RuntimeEngineInfo = {
+  env_override?: AgentEngineMode | null
+  effective_mode: AgentEngineMode
+  codex_cli_available: boolean
+  codex_cli_path?: string | null
+  agy_cli_available: boolean
+}
 
 export type ModelProviderInfo = {
   id: string
@@ -206,6 +215,8 @@ export type ModelInfo = {
   providers?: ModelProviderInfo[]
   default_provider_id?: string | null
   agent_model_selection?: boolean
+  agent_engine?: AgentEngineMode
+  runtime_engine?: RuntimeEngineInfo
   auth_mode?: ProviderAuthMode
   openai_auth_source?: OpenAiAuthSource | null
   reasoning_effort?: string | null

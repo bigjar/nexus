@@ -9,8 +9,10 @@ It decouples the workbench host completely from any bundled CLI source tree — 
 ## Key Capabilities
 
 - **Multi-Engine Runtime & Orchestrator**
-  - **Built-in Native Rust Agent Loop (Default, zero external CLI required)**: works out of the box with any OpenAI-compatible Chat Completions / Responses API or native OpenAI authentication, supporting streaming deltas, tool calling, approvals, attachments, and live steering.
-  - Pluggable external **Antigravity CLI** (`agy acp`) & optional **Codex CLI** (`NEXUS_ENGINE=codex`, `codex app-server --listen stdio://`) runtimes.
+  - **Three-Tier Automatic Routing (`auto` default, configurable in Model Settings or via `NEXUS_ENGINE=auto|native|codex`)**:
+    - **Antigravity models** → external **Antigravity CLI** (`agy acp`).
+    - **OpenAI Native / Codex models** → external **Codex CLI** (`codex app-server`) when installed, with **graceful fallback** to NEXUS's built-in Rust native agent loop when absent.
+    - **All other OpenAI-compatible API providers** → **NEXUS Built-in Native Rust Agent Loop** (zero external CLI required, supporting Chat Completions / Responses API streaming deltas, tool calling, approvals, attachments, and live steering).
   - **Multi-Agent Orchestrator (`Run -> Task -> Dispatch`)**: coordinates heterogeneous engines across isolated Git worktrees with blind review, bounded rework loops, line-level human diff annotations, and host-owned Git integration.
   - Multi-provider model manager supporting OpenAI-compatible Chat Completions / Responses APIs and native OpenAI / Antigravity authentication.
 - **Rich Workspace & Developer Tools**

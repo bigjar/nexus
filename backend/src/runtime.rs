@@ -873,24 +873,93 @@ impl Workbench {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConversationEngine {
+    NexusNative,
+    CodexCli,
+}
+
+pub(crate) fn env_engine_override() -> Option<crate::config::AgentEngineMode> {
+    let raw = std::env::var("NEXUS_ENGINE").ok()?;
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(crate::config::AgentEngineMode::Auto),
+        "native" | "nexus" => Some(crate::config::AgentEngineMode::Native),
+        "codex" | "app-server" | "codex-cli" => Some(crate::config::AgentEngineMode::Codex),
+        _ => None,
+    }
+}
+
+pub(crate) fn is_codex_routed_model(model: &crate::config::ModelSettings) -> bool {
+    model.is_openai_native() || model.model.to_ascii_lowercase().contains("codex")
+}
+
+/// Three-tier automatic routing with graceful fallback:
+/// - Antigravity ACP models are handled earlier in `run()` via `antigravity_acp`.
+/// - For all other models, `NEXUS_ENGINE` env var overrides `model.agent_engine`:
+///   * `auto` (default): OpenAI Native / Codex models use external Codex CLI when installed,
+///     gracefully falling back to NEXUS Native Rust loop when Codex CLI is absent;
+///     all other OpenAI-compatible API providers use NEXUS Native Rust loop.
+///   * `native`: always use NEXUS Native Rust loop.
+///   * `codex`: require external Codex CLI loop.
+pub(crate) fn resolve_conversation_engine_for(
+    model: &crate::config::ModelSettings,
+    codex_available: bool,
+    env_override: Option<crate::config::AgentEngineMode>,
+) -> Result<(ConversationEngine, bool)> {
+    let mode = env_override.unwrap_or(model.agent_engine);
+    match mode {
+        crate::config::AgentEngineMode::Native => Ok((ConversationEngine::NexusNative, false)),
+        crate::config::AgentEngineMode::Codex => {
+            if codex_available {
+                Ok((ConversationEngine::CodexCli, false))
+            } else {
+                anyhow::bail!(
+                    "已设置为强制使用外部 Codex CLI 引擎，但未检测到本机 `codex` 命令。请安装 codex（如 `npm i -g @openai/codex`），或在「模型设置」中切换为「自动路由」或「NEXUS 原生」。"
+                )
+            }
+        }
+        crate::config::AgentEngineMode::Auto => {
+            let codex_target = is_codex_routed_model(model);
+            if codex_target && codex_available {
+                Ok((ConversationEngine::CodexCli, false))
+            } else {
+                Ok((ConversationEngine::NexusNative, codex_target))
+            }
+        }
+    }
+}
+
 pub(crate) fn use_external_codex_engine(ctx: &RunContext) -> bool {
-    let explicit = std::env::var("NEXUS_ENGINE")
-        .ok()
-        .map(|v| v.trim().to_ascii_lowercase());
-    matches!(explicit.as_deref(), Some("codex" | "app-server"))
-        && !ctx.app.app_server_executable.as_os_str().is_empty()
-        && ctx.app.app_server_executable.is_file()
+    matches!(
+        resolve_conversation_engine_for(
+            &ctx.model,
+            ctx.app.effective_codex_binary().is_some(),
+            env_engine_override(),
+        ),
+        Ok((ConversationEngine::CodexCli, _))
+    )
 }
 
 pub(crate) async fn run_conversation_engine(
     ctx: Arc<RunContext>,
     feedback: Option<String>,
 ) -> Result<String> {
-    if use_external_codex_engine(&ctx) {
+    let (engine, fell_back_from_codex) = resolve_conversation_engine_for(
+        &ctx.model,
+        ctx.app.effective_codex_binary().is_some(),
+        env_engine_override(),
+    )?;
+    if engine == ConversationEngine::CodexCli {
         #[cfg(feature = "app-server")]
         {
             return app_server::run(ctx, feedback).await;
         }
+    }
+    if fell_back_from_codex {
+        let _ = ctx.emit(json!({
+            "kind": "status",
+            "message": "未检测到外部 Codex CLI，已自动回退至 NEXUS 内置原生引擎"
+        }));
     }
     native_loop::run(ctx, feedback).await
 }
@@ -1266,3 +1335,97 @@ pub(crate) async fn steer(
 
 #[cfg(test)]
 mod closure_replay;
+
+#[cfg(test)]
+mod engine_routing_tests {
+    use super::*;
+    use crate::config::{AgentEngineMode, ModelSettings, ProviderAuthMode};
+
+    fn openai_native_model() -> ModelSettings {
+        ModelSettings {
+            provider: "OpenAI / Codex".into(),
+            model: "gpt-5.4".into(),
+            auth_mode: ProviderAuthMode::OpenAiNative,
+            ..Default::default()
+        }
+    }
+
+    fn deepseek_model() -> ModelSettings {
+        ModelSettings {
+            provider: "DeepSeek".into(),
+            model: "deepseek-chat".into(),
+            auth_mode: ProviderAuthMode::ApiKey,
+            base_url: Some("https://api.deepseek.com/v1".into()),
+            ..Default::default()
+        }
+    }
+
+    fn custom_codex_model() -> ModelSettings {
+        ModelSettings {
+            provider: "OpenAI API".into(),
+            model: "gpt-5.3-codex".into(),
+            auth_mode: ProviderAuthMode::ApiKey,
+            base_url: Some("https://api.openai.com/v1".into()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn auto_mode_routes_codex_to_cli_when_available_and_falls_back_gracefully() -> Result<()> {
+        let native = openai_native_model();
+        assert_eq!(
+            resolve_conversation_engine_for(&native, true, None)?,
+            (ConversationEngine::CodexCli, false)
+        );
+        assert_eq!(
+            resolve_conversation_engine_for(&native, false, None)?,
+            (ConversationEngine::NexusNative, true)
+        );
+
+        let custom_codex = custom_codex_model();
+        assert_eq!(
+            resolve_conversation_engine_for(&custom_codex, true, None)?,
+            (ConversationEngine::CodexCli, false)
+        );
+        assert_eq!(
+            resolve_conversation_engine_for(&custom_codex, false, None)?,
+            (ConversationEngine::NexusNative, true)
+        );
+
+        let ds = deepseek_model();
+        assert_eq!(
+            resolve_conversation_engine_for(&ds, true, None)?,
+            (ConversationEngine::NexusNative, false)
+        );
+        assert_eq!(
+            resolve_conversation_engine_for(&ds, false, None)?,
+            (ConversationEngine::NexusNative, false)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_native_and_codex_overrides_work_as_expected() -> Result<()> {
+        let mut native = openai_native_model();
+        native.agent_engine = AgentEngineMode::Native;
+        assert_eq!(
+            resolve_conversation_engine_for(&native, true, None)?,
+            (ConversationEngine::NexusNative, false)
+        );
+
+        let mut ds = deepseek_model();
+        ds.agent_engine = AgentEngineMode::Codex;
+        assert_eq!(
+            resolve_conversation_engine_for(&ds, true, None)?,
+            (ConversationEngine::CodexCli, false)
+        );
+        assert!(resolve_conversation_engine_for(&ds, false, None).is_err());
+
+        // Env override takes precedence over persisted model.agent_engine
+        assert_eq!(
+            resolve_conversation_engine_for(&ds, false, Some(AgentEngineMode::Native))?,
+            (ConversationEngine::NexusNative, false)
+        );
+        Ok(())
+    }
+}
