@@ -802,7 +802,6 @@ fn command(
         }
     }
     for name in [
-        "PATH",
         "HOME",
         "USER",
         "LOGNAME",
@@ -825,6 +824,33 @@ fn command(
     ] {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
+        }
+    }
+    // Ensure Node/NVM-installed `codex` wrappers (`#!/usr/bin/env node`) can always find
+    // sibling `node` and standard tools even when launched from macOS Finder with a minimal PATH.
+    {
+        let mut path_entries: Vec<std::path::PathBuf> = Vec::new();
+        if let Some(parent) = executable.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            path_entries.push(parent.to_path_buf());
+        }
+        if let Some(existing) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&existing) {
+                if !dir.as_os_str().is_empty() && !path_entries.contains(&dir) {
+                    path_entries.push(dir);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        for fallback in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            let dir = std::path::PathBuf::from(fallback);
+            if !path_entries.contains(&dir) {
+                path_entries.push(dir);
+            }
+        }
+        if let Ok(joined) = std::env::join_paths(&path_entries) {
+            command.env("PATH", joined);
         }
     }
     if let Some(crate::openai_auth::ResolvedOpenAiAuth::ApiKey { api_key }) = native_auth {
