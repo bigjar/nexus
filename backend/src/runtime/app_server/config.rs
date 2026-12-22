@@ -148,8 +148,22 @@ pub(super) fn model_info(model: &ModelSettings) -> anyhow::Result<Value> {
     let base = nexus_compat::oauth::model_info_from_slug(&model.model);
     let mut info = json!({
         "slug": base.slug,
-        "context_window": base.context_window,
+        "display_name": base.slug,
+        "description": "NEXUS configured model",
+        "shell_type": "shell_command",
+        "visibility": "list",
+        "supported_in_api": true,
+        "priority": 1,
+        "base_instructions": "You are a helpful AI assistant.",
         "supports_reasoning_summaries": base.supports_reasoning_summaries,
+        "support_verbosity": false,
+        "default_verbosity": Value::Null,
+        "apply_patch_tool_type": Value::Null,
+        "truncation_policy": { "mode": "tokens", "limit": 10000 },
+        "supports_parallel_tool_calls": true,
+        "effective_context_window_percent": 95,
+        "experimental_supported_tools": [],
+        "context_window": base.context_window,
         "supports_images": base.supports_images,
     });
     info["context_window"] = json!(model.context_tokens);
