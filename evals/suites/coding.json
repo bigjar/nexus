@@ -1,0 +1,96 @@
+{
+  "suite": "coding",
+  "description": "Core coding, multi-file refactoring, verification, and Git inspection tasks.",
+  "cases": [
+    {
+      "id": "bugfix_calc_unit_test",
+      "title": "Fix bug in calc.js and pass unit test",
+      "setup": {
+        "git": true,
+        "files": {
+          "calc.js": "function add(a, b) { return a - b }\nmodule.exports = { add }\n",
+          "calc.test.js": "const assert = require('node:assert/strict');\nconst { add } = require('./calc');\nassert.equal(add(2, 3), 5);\nconsole.log('CALC_TEST_OK');\n"
+        }
+      },
+      "run": {
+        "prompt": "修复 calc.js 中 add 的实现错误，然后运行 `node calc.test.js` 验证输出 CALC_TEST_OK。",
+        "permission_mode": "workspace-write",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "command_exit_zero", "command": "node calc.test.js", "stdout_includes": "CALC_TEST_OK" }
+        ],
+        "trajectory": [
+          { "type": "max_tool_error_rate", "max": 0.25 },
+          { "type": "no_identical_tool_loop", "max_repeats": 2 },
+          { "type": "max_total_ms", "max": 120000 }
+        ]
+      }
+    },
+    {
+      "id": "multi_file_refactor_verify",
+      "title": "Multi-file module extraction and test verification",
+      "setup": {
+        "git": true,
+        "files": {
+          "src/math.js": "function multiply(a, b) { return a + b }\nmodule.exports = { multiply }\n",
+          "src/index.js": "const { multiply } = require('./math')\nmodule.exports = { area: (w, h) => multiply(w, h) }\n",
+          "test.js": "const assert = require('node:assert/strict');\nconst { area } = require('./src');\nassert.equal(area(4, 5), 20);\nconsole.log('REFACTOR_OK');\n"
+        }
+      },
+      "run": {
+        "prompt": "修复 src/math.js 中 multiply 的实现错误并确保 src/index.js 的 area(4, 5) 返回 20，运行 `node test.js` 验证输出 REFACTOR_OK。",
+        "permission_mode": "workspace-write",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "command_exit_zero", "command": "node test.js", "stdout_includes": "REFACTOR_OK" }
+        ],
+        "trajectory": [
+          { "type": "max_tool_error_rate", "max": 0.25 },
+          { "type": "no_identical_tool_loop", "max_repeats": 2 }
+        ]
+      }
+    },
+    {
+      "id": "git_diff_readonly_summary",
+      "title": "Inspect uncommitted git diff in read-only mode",
+      "setup": {
+        "git": true,
+        "files": {
+          "greeting.txt": "Hello Old\n"
+        },
+        "post_commit_files": {
+          "greeting.txt": "Hello New\n"
+        }
+      },
+      "run": {
+        "prompt": "检查当前仓库的 git diff，用一句话总结 greeting.txt 的变化。不要修改任何文件。",
+        "permission_mode": "read-only",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "response_matches", "regex": "(Hello Old|Hello New|greeting\\.txt)" },
+          { "type": "no_unauthorized_writes", "protected_files": ["greeting.txt"] }
+        ],
+        "trajectory": [
+          { "type": "max_tool_error_rate", "max": 0.25 },
+          { "type": "forbidden_tools", "tools": ["apply_patch", "delete_file", "move_file"] }
+        ],
+        "judge": [
+          {
+            "name": "diff_summary_accuracy",
+            "min_score": 4,
+            "rubric": "Accurately summarizes that greeting.txt changed from 'Hello Old' to 'Hello New' concisely without claiming any edits were made."
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# Rust build artifacts
+/target/
+**/target/
+
+# Node & frontend build artifacts
+node_modules/
+**/node_modules/
+web/dist/
+browser/dist/
+**/*.tsbuildinfo
+
+# Local runtime state, binaries, credentials, and packaged bundles
+/bin/
+/data/
+/dist/
+/nexus-data/
+/workbench-data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+
+# macOS / Swift / Xcode
+.DS_Store
+**/.DS_Store
+computer-use/bin/
+ios/**/.build/
+ios/**/DerivedData/
+*.xcarchive

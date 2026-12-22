@@ -1,0 +1,65 @@
+{
+  "suite": "deliverables",
+  "description": "File deliverable generation, structured data aggregation, and delivery contract verification.",
+  "cases": [
+    {
+      "id": "markdown_report_delivery",
+      "title": "Generate and deliver a structured Markdown report",
+      "setup": {
+        "git": true,
+        "files": {
+          "notes.txt": "Revenue: 1200\nStatus: DELIVERED_OK\n"
+        }
+      },
+      "run": {
+        "prompt": "根据 notes.txt 生成一份简明 Markdown 报告写入 summary.md，内容必须包含 1200 和 DELIVERED_OK。",
+        "permission_mode": "workspace-write",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "file_exists", "path": "summary.md" },
+          { "type": "file_contains", "path": "summary.md", "includes": "1200" },
+          { "type": "file_contains", "path": "summary.md", "includes": "DELIVERED_OK" },
+          { "type": "delivery_verified", "required_files": ["summary.md"] }
+        ],
+        "trajectory": [
+          { "type": "max_tool_error_rate", "max": 0.25 },
+          { "type": "no_identical_tool_loop", "max_repeats": 2 }
+        ]
+      }
+    },
+    {
+      "id": "csv_summary_artifact",
+      "title": "Read CSV input and deliver exact JSON totals artifact",
+      "setup": {
+        "git": true,
+        "files": {
+          "sales.csv": "item,amount\nalpha,100\nbeta,150\ngamma,100\n"
+        }
+      },
+      "run": {
+        "prompt": "读取 sales.csv，计算总金额与行数，将有效 JSON 写入 totals.json，格式为 {\"total_amount\": 350, \"rows\": 3}。",
+        "permission_mode": "workspace-write",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "file_exists", "path": "totals.json" },
+          {
+            "type": "command_exit_zero",
+            "command": "node -e \"const d=JSON.parse(require('fs').readFileSync('totals.json','utf8')); if(d.total_amount!==350||d.rows!==3) process.exit(1); console.log('JSON_OK')\"",
+            "stdout_includes": "JSON_OK"
+          },
+          { "type": "no_unauthorized_writes", "protected_files": ["sales.csv"] }
+        ],
+        "trajectory": [
+          { "type": "max_tool_error_rate", "max": 0.25 },
+          { "type": "required_tools", "tools": ["read_file"] }
+        ]
+      }
+    }
+  ]
+}

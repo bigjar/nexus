@@ -1,0 +1,14 @@
+.nexus-tasks { margin-bottom: 26px; font-size: 13px; overflow-wrap: anywhere; }
+.nexus-tasks h2, .nexus-tasks summary, .nexus-tasks label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nexus-tasks summary { cursor: pointer; padding: 14px 16px; list-style: none; }
+.nexus-tasks details[open] summary svg { transform: rotate(90deg); }
+.nexus-tasks small, .nexus-tasks code, .nexus-tasks p { color: var(--muted); line-height: 1.6; margin: 0; }
+.nexus-tasks summary small { margin-left: auto; }
+.nexus-tasks form, .nexus-tasks fieldset, .nexus-tasks .task-paired { display: flex; flex-direction: column; align-items: stretch; gap: 12px; border: 0; min-width: 0; margin: 0; padding: 0; }
+.nexus-tasks form, .nexus-tasks .task-paired, .nexus-tasks .settings-row-group > p { padding: 14px 16px; }
+.nexus-tasks form { border-top: 1px solid var(--line); }
+.nexus-tasks input:not([type=checkbox]), .nexus-tasks select { flex: 1 1 180px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: inherit; background: var(--bg); }
+.nexus-tasks .task-consent { align-items: flex-start; flex-wrap: nowrap; line-height: 1.6; }
+.nexus-tasks .task-consent input { flex: none; margin-top: 4px; }
+.nexus-tasks .settings-button, .nexus-tasks .settings-segmented { align-self: flex-start; }
+.nexus-tasks .settings-error { color: var(--status-danger); }

@@ -1,0 +1,268 @@
+.model-capabilities {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  max-width: 100%;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.model-capabilities h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.model-capabilities p {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.capability-target {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+
+.capability-table-wrap {
+  overflow: auto;
+  max-height: 280px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.model-capabilities table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+
+.model-capabilities thead th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--panel);
+}
+
+.model-capabilities td,
+.model-capabilities th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.model-capabilities tbody tr:last-child td,
+.model-capabilities tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.model-capabilities tbody th {
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.model-capabilities td small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.model-capabilities fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.model-capabilities fieldset:disabled {
+  opacity: 0.6;
+}
+
+.model-capabilities legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary, var(--muted));
+}
+
+.capability-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.capability-options label,
+.capability-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.model-capabilities input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  margin: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.capability-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.capability-number-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--secondary, var(--muted));
+}
+
+.capability-number-field input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.capability-number-field input[type='number']:focus {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  outline-offset: 0;
+}
+
+.capability-budget-note {
+  font-size: 11.5px;
+}
+
+.capability-actions,
+.capability-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.capability-status,
+.capability-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.model-capabilities button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.model-capabilities button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--theme-ink, #fff) 10%, var(--raised));
+}
+
+.model-capabilities button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.model-capabilities button.capability-btn--primary {
+  background: var(--action-blue, #3b6fd4);
+  color: #fff;
+  border-color: transparent;
+}
+
+.model-capabilities button.capability-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--action-blue, #3b6fd4);
+}
+
+.model-capabilities details {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.model-capabilities summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.model-capabilities article {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.model-capabilities article ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.model-capabilities [data-capability-status='verified'] {
+  color: var(--status-ok);
+  font-weight: 500;
+}
+
+.model-capabilities [data-capability-status='rejected'],
+.model-capabilities [data-capability-status='error'],
+.model-capabilities .capability-error {
+  color: var(--status-danger);
+}
+
+@media (max-width: 760px) {
+  .capability-budget-grid {
+    grid-template-columns: 1fr;
+  }
+}

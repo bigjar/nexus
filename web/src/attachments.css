@@ -1,0 +1,35 @@
+.attachment-editor {padding:6px 12px;}
+.attachment-editor:not(.attachment-editor--compact) {position:relative;}
+.attachment-editor > .attachment-editor-actions {display:flex;gap:6px;flex-wrap:wrap;}
+.attachment-editor.attachment-editor--compact > .attachment-editor-actions {display:none;}
+.attachment-editor--compact:not(:has(.attachment-list)):not(:has([role=alert])):not(:has(.attachment-loading)) {min-height:0;margin:0;padding:0;}
+.attachment-list {display:flex;flex-wrap:wrap;gap:8px;margin:6px 0;}
+.user-message > .attachment-list {justify-content:flex-end;margin:0 0 8px;}
+.attachment-chip {display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;max-width:100%;overflow:hidden;}
+.attachment-chip button {background:var(--raised);border:0;padding:5px 10px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;}
+.attachment-chip--image {position:relative;border-radius:14px;background:var(--panel);box-shadow:0 2px 10px rgba(0,0,0,.18);}
+.attachment-chip--image > button:first-child {padding:0;background:transparent;display:block;line-height:0;}
+.attachment-thumb {display:block;max-width:240px;max-height:240px;width:auto;height:auto;object-fit:cover;border-radius:13px;}
+.composer .attachment-chip--image {border-radius:11px;box-shadow:none;}
+.composer .attachment-thumb {width:56px;height:56px;max-width:56px;max-height:56px;border-radius:10px;}
+.attachment-chip--image .attachment-chip-remove {position:absolute;top:4px;right:4px;width:20px;height:20px;padding:0;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;line-height:1;display:grid;place-items:center;}
+.attachment-chip--image .attachment-chip-remove:hover {background:rgba(0,0,0,.9);}
+.attachment-chip-sr {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+.attachment-editor-actions > button,
+.attachment-cleanup-bar button,
+.attachment-preview header button {padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--text);cursor:pointer;}
+.attachment-cleanup-bar {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0;font-size:12px;color:var(--secondary);}
+.attachment-loading {display:inline-flex;align-items:center;gap:6px;padding:6px 12px 2px;font-size:12px;color:var(--muted);}
+.attachment-error {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 12px;padding:6px 10px;border:1px solid var(--status-danger-border, rgba(248,113,113,.34));border-radius:8px;background:var(--status-danger-bg, rgba(248,113,113,.12));color:var(--status-danger, #f87171);font-size:12px;}
+.attachment-error span {min-width:0;overflow-wrap:anywhere;}
+.attachment-error-close {flex:none;width:20px;height:20px;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:inherit;font-size:14px;line-height:1;cursor:pointer;}
+.attachment-error-close:hover {background:var(--sidebar-hover);}
+.attachment-drop-overlay {position:absolute;inset:0;z-index:35;display:grid;place-items:center;border:2px dashed var(--accent);border-radius:inherit;background:color-mix(in srgb,var(--panel) 84%,transparent);backdrop-filter:blur(2px);color:var(--text);font-size:13px;font-weight:500;pointer-events:none;}
+.attachment-drop-overlay span {padding:6px 12px;border-radius:999px;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 14%,var(--panel));}
+.attachment-preview {width:min(840px,90vw);max-height:85vh;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);}
+.attachment-preview header {display:flex;align-items:center;justify-content:space-between;gap:16px;}
+.attachment-preview header strong {overflow-wrap:anywhere;min-width:0;}
+.attachment-preview small {display:block;color:var(--muted);overflow-wrap:anywhere;margin:10px 0;}
+.attachment-preview img {display:block;max-width:100%;max-height:65vh;margin:0 auto;object-fit:contain;border-radius:8px;}
+.attachment-preview pre {max-height:65vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;}
+.attachment-preview::backdrop {background:#0008;backdrop-filter:blur(2px);}

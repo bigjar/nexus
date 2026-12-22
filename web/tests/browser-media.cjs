@@ -1,0 +1,47 @@
+const {waitProject}=require('./ui-navigation.cjs')
+// Real user panel, local website/file submission and product APIs.
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{createServer}=require('node:http'),{once}=require('node:events')
+;(async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'browser-media-'));fs.writeFileSync(path.join(root,'upload-evidence.txt'),'UI_UPLOAD_BYTES_中文');fs.writeFileSync(path.join(root,'.env'),'SHOULD_NEVER_UPLOAD');const uploaded=[]
+ const site=createServer(async(req,res)=>{if(req.url==='/upload'){const chunks=[];for await(const c of req)chunks.push(c);uploaded.push(Buffer.concat(chunks).toString());res.end('saved');return}res.setHeader('content-type','text/html; charset=utf-8');res.end(`<title>${req.url==='/second'?'第二标签':'图片和文件测试'}</title><style>input{position:absolute;left:40px;top:60px;width:250px;height:30px}button{position:absolute;left:40px;top:120px}canvas{position:absolute;left:400px;top:40px}</style><canvas id="graphic" width="250" height="90"></canvas><script>const ctx=graphic.getContext('2d');ctx.fillStyle='red';ctx.fillRect(0,0,250,90)</script><label>证据文件<input type="file" id="files"></label><button onclick="const fd=new FormData();fd.append('file',files.files[0]);fetch('/upload',{method:'POST',body:fd}).then(()=>result.textContent='文件已上传')">提交</button><h1 id="result">等待文件</h1>`)});site.listen(0,'127.0.0.1');await once(site,'listening');const base=`http://127.0.0.1:${site.address().port}`
+ const browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})})
+ try{
+ const page=await browser.newPage({viewport:{width:1600,height:1000}}),errors=[];page.on('pageerror',e=>errors.push(String(e)));page.setDefaultTimeout(15000)
+ await page.goto(process.env.TEST_BASE_URL,{waitUntil:'networkidle'});await page.getByRole('button',{name:'打开项目文件夹',exact:true}).click();await require('./ui-navigation.cjs').addProjectFolder(page,root);await page.getByRole('dialog').getByRole('button',{name:'创建项目',exact:true}).click();await waitProject(page,path.basename(root))
+ await page.getByLabel('描述你想完成的任务').fill('Create browser media chat');await page.getByRole('button',{name:'发送任务',exact:true}).click();await page.getByText('固定模型：任务已处理。',{exact:true}).waitFor()
+ await page.getByRole('button',{name:'显示内容面板',exact:true}).click()
+ const address=page.getByLabel('搜索或输入网址',{exact:true}),panel=page.getByRole('complementary',{name:'工作台浏览器'})
+ await address.fill('file:///etc/passwd');await address.press('Enter');await page.getByRole('alert').getByText('请输入 HTTP 或 HTTPS 网址',{exact:true}).waitFor()
+ const submitAddress=async url=>{
+  await address.fill(url)
+  const [response]=await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/input')&&response.request().method()==='POST'),address.press('Enter')])
+  const result=await response.json();assert.equal(result.ok,true,JSON.stringify(result))
+ }
+ await submitAddress(base+'/first');await panel.getByRole('button',{name:'人工接管',exact:true}).waitFor()
+ assert.equal(await page.getByRole('tab',{name:'新标签页',exact:true}).count(),0)
+ await panel.getByAltText('当前浏览器页面').waitFor()
+ assert.equal(await panel.getByLabel('浏览器地址').inputValue(),base+'/first')
+ await page.getByRole('button',{name:'新建标签页',exact:true}).click();await page.getByRole('region',{name:'推荐',exact:true}).getByRole('button',{name:'图片和文件测试',exact:true}).waitFor()
+ await submitAddress(base+'/second');await panel.getByRole('button',{name:'第二标签',exact:true}).waitFor()
+ assert.equal(await page.getByRole('tab',{name:'新标签页',exact:true}).count(),0)
+ await panel.getByRole('button',{name:'人工接管',exact:true}).click()
+ const image=panel.getByAltText('当前浏览器页面')
+ const ready=async()=>{await image.waitFor();await page.waitForFunction(()=>{const img=document.querySelector('.browser-screen img');return img?.complete&&img.naturalWidth&&!document.querySelector('[aria-label="向浏览器输入文字"]')?.disabled})};await ready();assert.equal(await panel.getByRole('button',{name:'截图交给助手',exact:true}).isDisabled(),true)
+ assert.equal(await panel.locator('.browser-tabs>div').count(),2)
+ await panel.locator('.browser-tabs').getByRole('button',{name:'图片和文件测试',exact:true}).click();await ready();assert.equal(await panel.getByLabel('浏览器地址').inputValue(),base+'/first')
+ await panel.getByRole('button',{name:'上传项目文件',exact:true}).click();const picker=page.getByRole('dialog',{name:'选择上传的项目文件'});await picker.getByText('upload-evidence.txt',{exact:true}).waitFor();assert.equal(await picker.getByText('.env',{exact:true}).count(),0);await picker.getByLabel('upload-evidence.txt',{exact:true}).check();await picker.getByRole('button',{name:'上传所选文件',exact:true}).click();await picker.waitFor({state:'hidden'});await ready()
+ const width=await image.evaluate(i=>i.getBoundingClientRect().width);await image.click({position:{x:80/1280*width,y:130/1280*width}});await ready();for(let i=0;i<100&&!uploaded.length;i++)await page.waitForTimeout(20);assert.ok(uploaded.length,'site must receive the file');assert.match(uploaded[0],/UI_UPLOAD_BYTES_中文/)
+ const settings=await page.request.get(process.env.TEST_BASE_URL+'/api/model-settings');await page.request.put(process.env.TEST_BASE_URL+'/api/model-settings',{data:{...await settings.json(),supports_images:true}});await page.reload({waitUntil:'domcontentloaded'});await panel.waitFor();assert.equal(await page.getByRole('region',{name:'内容面板',exact:true}).isVisible(),true);assert.equal(await page.getByRole('tab',{name:'浏览器',exact:true}).getAttribute('aria-selected'),'true');await ready();assert.equal(await panel.getByRole('button',{name:'结束接管',exact:true}).getAttribute('aria-pressed'),'true','reload must preserve the manual lease');const captureResponse=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/capture')&&response.request().method()==='POST');await panel.getByRole('button',{name:'截图交给助手',exact:true}).click();const captured=await (await captureResponse).json();assert.equal(captured.ok,true);assert.ok(captured.attachment.id,'the selected frame must become a real attachment');await page.waitForFunction(()=>document.querySelector('textarea[aria-label="描述你想完成的任务"]')?.value.includes('我选择的浏览器截图'));await page.locator('.composer .attachment-chip').filter({hasText:captured.attachment.name}).waitFor();const scope=await page.evaluate(()=>({project:localStorage.getItem('agent-project'),thread:localStorage.getItem('agent-thread')}));const preview=await page.request.get(`${process.env.TEST_BASE_URL}/api/runtime/projects/${encodeURIComponent(scope.project)}/dev/attachments/${captured.attachment.id}?thread_id=${encodeURIComponent(scope.thread)}`);assert.equal(preview.status(),200);assert.match((await preview.json()).image_url,/^data:image\/jpeg;base64,/)
+ if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,'browser-media.png')})
+ await ready();await panel.getByRole('button',{name:'关闭标签 第二标签',exact:true}).click();await ready();assert.equal(await panel.locator('.browser-tabs>div').count(),1)
+ await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false)
+ await page.setViewportSize({width:1600,height:1000});const showSidebar=page.getByRole('button',{name:'显示侧边栏',exact:true});if(await showSidebar.isVisible())await showSidebar.click();await page.getByRole('button',{name:'新聊天',exact:true}).click()
+ await page.getByRole('button',{name:'显示内容面板',exact:true}).click()
+ assert.equal(await page.evaluate(()=>localStorage.getItem('agent-thread')),null)
+ assert.equal(await page.getByRole('region',{name:'推荐',exact:true}).count(),0)
+ await submitAddress(base+'/first');await image.waitFor()
+ assert.notEqual(await page.evaluate(()=>localStorage.getItem('agent-thread')),scope.thread)
+ assert.equal(await panel.getByLabel('浏览器地址').inputValue(),base+'/first')
+ assert.deepEqual(errors,[]);console.log('PASS: launcher address validation, real tabs in fresh and existing chats, scoped recommendations and preserved manual lease, project file picker/protected filter/site byte submission, image capability gate and immutable screenshot attachment, narrow layout')
+ }finally{await browser.close();site.close();fs.rmSync(root,{recursive:true,force:true})}
+})().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,0 +1,141 @@
+.wechat-channel { margin-bottom: 26px; font-size: 13px; overflow-wrap: anywhere; }
+.wechat-channel h2,
+.wechat-channel summary,
+.wechat-channel label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wechat-channel summary { cursor: pointer; padding: 14px 16px; list-style: none; }
+.wechat-channel details[open] summary svg { transform: rotate(90deg); }
+.wechat-channel small,
+.wechat-channel code,
+.wechat-channel p { color: var(--muted); line-height: 1.6; margin: 0; }
+.wechat-channel summary small { margin-left: auto; }
+.wechat-channel .wechat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.wechat-channel .wechat-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wechat-channel .wechat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.wechat-channel .wechat-badge[data-state='connected'] {
+  color: var(--status-ok);
+  border-color: var(--status-ok-border);
+  background: var(--status-ok-bg);
+}
+.wechat-channel .wechat-badge[data-state='connecting'] {
+  color: var(--status-warn);
+  border-color: var(--status-warn-border);
+  background: var(--status-warn-bg);
+}
+.wechat-channel .wechat-badge[data-state='session_expired'],
+.wechat-channel .wechat-badge[data-state='error'] {
+  color: var(--status-danger);
+  border-color: var(--status-danger-border);
+  background: var(--status-danger-bg);
+}
+.wechat-channel .wechat-qr-box {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.wechat-channel .wechat-qr-frame {
+  flex: none;
+  width: 196px;
+  height: 196px;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wechat-channel .wechat-qr-frame svg,
+.wechat-channel .wechat-qr-frame img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.wechat-channel .wechat-qr-info {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.wechat-channel .wechat-verify-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.wechat-channel input:not([type='checkbox']),
+.wechat-channel select {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--bg);
+}
+.wechat-channel .wechat-toggle {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  cursor: pointer;
+  line-height: 1.5;
+}
+.wechat-channel .wechat-toggle input {
+  flex: none;
+  margin-top: 3px;
+}
+.wechat-channel .wechat-toggle-indent {
+  padding-left: 22px;
+}
+.wechat-channel .wechat-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wechat-channel .wechat-meta {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.wechat-channel .wechat-commands {
+  border-top: 1px solid var(--line);
+}
+.wechat-channel .wechat-commands ul {
+  margin: 0;
+  padding: 0 16px 14px 32px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.wechat-channel .settings-button,
+.wechat-channel .settings-segmented { align-self: flex-start; }
+.wechat-channel .settings-error { color: var(--status-danger); }
+.wechat-channel .wechat-notice { color: var(--status-ok); }

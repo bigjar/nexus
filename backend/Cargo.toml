@@ -1,0 +1,83 @@
+[package]
+name = "nexus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "nexus"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nexus"
+path = "src/main.rs"
+
+[features]
+default = ["app-server"]
+# External official `codex app-server` CLI runtime adapter (zero embedded codex-rs crates).
+app-server = []
+embedded = ["app-server"]
+
+[dependencies]
+nexus-artifacts.workspace = true
+nexus-compat.workspace = true
+nexus-config.workspace = true
+nexus-error.workspace = true
+nexus-events.workspace = true
+nexus-receipts.workspace = true
+nexus-sandbox.workspace = true
+nexus-store.workspace = true
+nexus-types.workspace = true
+
+anyhow.workspace = true
+async-channel.workspace = true
+async-recursion = "1"
+axum = { workspace = true, features = ["http1", "json", "tokio", "query", "ws"] }
+base64.workspace = true
+chacha20poly1305 = "0.10.1"
+chrono = { workspace = true, features = ["serde"] }
+chrono-tz = "0.10"
+cron = "0.15"
+diffy.workspace = true
+flate2.workspace = true
+fs2 = "0.4"
+futures = { workspace = true, features = ["std"] }
+globset.workspace = true
+http.workspace = true
+image = { workspace = true, features = ["png", "jpeg"] }
+jsonschema = { version = "0.33", default-features = false }
+libc.workspace = true
+percent-encoding = "2"
+psl = "=2.1.184"
+regex.workspace = true
+reqwest = { workspace = true, features = ["json", "stream", "multipart"] }
+ring = "0.17.14"
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client"] }
+rusqlite = { version = "0.39", features = ["bundled"] }
+rustpython-parser = "0.4"
+scraper = "0.29.0"
+semver.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+shell-words = "1"
+tar.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["full"] }
+tokio-tungstenite.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
+toml.workspace = true
+tower-http = { version = "0.6", features = ["fs", "limit"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
+url.workspace = true
+uuid = { workspace = true, features = ["v4", "serde"] }
+walkdir.workspace = true
+yrs = { version = "=0.28.0", features = ["small-client"] }
+zip.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

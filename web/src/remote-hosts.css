@@ -1,0 +1,3 @@
+.remote-hosts form {display:flex;flex-direction:column;gap:12px;min-width:0;}
+.remote-hosts code {overflow-wrap:anywhere;}
+.remote-host-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}

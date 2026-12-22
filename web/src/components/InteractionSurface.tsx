@@ -1,0 +1,626 @@
+import {useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
+import {createPortal} from 'react-dom'
+import {ChevronRight, X} from 'lucide-react'
+
+const openedEvent = 'nexus:surface-opened'
+
+export type MenuAction = {
+  id: string
+  label: string
+  detail?: string
+  icon?: ReactNode
+  disabled?: boolean
+  checked?: boolean
+  active?: boolean
+  danger?: boolean
+  type?: 'checkbox' | 'radio'
+  separator?: boolean
+  submenu?: MenuAction[]
+  onSelect: () => void
+}
+
+/** One anchored menu, with the same keyboard and dismissal behavior everywhere. */
+export function ActionMenu({
+  label,
+  children,
+  actions,
+  className = '',
+  disabled = false,
+}: {
+  label: string
+  children: ReactNode
+  actions: MenuAction[]
+  className?: string
+  disabled?: boolean
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [position, setPosition] = useState({top: 0, left: 0})
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [submenuId, setSubmenuId] = useState<string | null>(null)
+  const [submenuPosition, setSubmenuPosition] = useState({top: 0, left: 0})
+  const submenu = useRef<HTMLDivElement>(null)
+  const submenuFocus = useRef(false)
+  const submenuOwner = useRef<HTMLButtonElement | null>(null)
+
+  const close = (restore = false) => {
+    setOpen(false)
+    setSubmenuId(null)
+    if (restore) trigger.current?.focus({preventScroll: true})
+  }
+
+  const nested = actions.find((action) => action.id === submenuId)?.submenu
+
+  useLayoutEffect(() => {
+    if (!nested || !submenu.current || !submenuOwner.current) return
+    const placeSubmenu = () => {
+      if (!submenu.current || !submenuOwner.current) return
+      const owner = submenuOwner.current.getBoundingClientRect()
+      const bounds = submenu.current.getBoundingClientRect()
+      setSubmenuPosition({
+        top: Math.max(8, Math.min(owner.top, window.innerHeight - bounds.height - 8)),
+        left:
+          owner.right + bounds.width + 6 < window.innerWidth
+            ? owner.right + 4
+            : Math.max(8, owner.left - bounds.width - 4),
+      })
+    }
+    placeSubmenu()
+    if (submenuFocus.current) {
+      submenu.current.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')?.focus()
+      submenuFocus.current = false
+    }
+    window.addEventListener('resize', placeSubmenu)
+    window.addEventListener('scroll', placeSubmenu, true)
+    return () => {
+      window.removeEventListener('resize', placeSubmenu)
+      window.removeEventListener('scroll', placeSubmenu, true)
+    }
+  }, [submenuId, nested])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      const anchor = trigger.current?.getBoundingClientRect()
+      const popup = menu.current?.getBoundingClientRect()
+      if (!anchor || !popup) return
+      const below = anchor.bottom + 6
+      const top =
+        below + popup.height <= window.innerHeight - 12
+          ? below
+          : Math.max(12, anchor.top - popup.height - 6)
+      setPosition({
+        top,
+        left: Math.max(12, Math.min(anchor.right - popup.width, window.innerWidth - popup.width - 12)),
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    window.dispatchEvent(new CustomEvent(openedEvent, {detail: id}))
+    const first = menu.current?.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')
+    if (first) first.focus({preventScroll: true})
+    else menu.current?.focus({preventScroll: true})
+
+    const outside = (event: PointerEvent) => {
+      if (
+        !menu.current?.contains(event.target as Node) &&
+        !submenu.current?.contains(event.target as Node) &&
+        !trigger.current?.contains(event.target as Node)
+      ) {
+        close()
+      }
+    }
+    const other = (event: Event) => {
+      if ((event as CustomEvent).detail !== id) close()
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (submenuId) {
+        setSubmenuId(null)
+        submenuOwner.current?.focus({preventScroll: true})
+      } else {
+        close(true)
+      }
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape, true)
+    window.addEventListener(openedEvent, other)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape, true)
+      window.removeEventListener(openedEvent, other)
+    }
+  }, [open, id, submenuId])
+
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={className}
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        disabled={disabled}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {children}
+      </button>
+      {open
+        ? createPortal(
+            <div
+              ref={menu}
+              id={id}
+              tabIndex={-1}
+              className="surface-menu"
+              role="menu"
+              aria-label={label}
+              style={position}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  close(true)
+                  return
+                }
+                if (event.key === 'Tab') {
+                  close(true)
+                  return
+                }
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+                event.preventDefault()
+                const items = [
+                  ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                    '[role^="menuitem"]:not(:disabled)',
+                  ),
+                ]
+                if (!items.length) return
+                const current = items.indexOf(document.activeElement as HTMLButtonElement)
+                const index =
+                  event.key === 'Home'
+                    ? 0
+                    : event.key === 'End'
+                      ? items.length - 1
+                      : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length
+                items[index]?.focus()
+              }}
+            >
+              {actions.map((action) => (
+                <div key={action.id}>
+                  {action.separator ? <div className="surface-menu-separator" role="separator" /> : null}
+                  <button
+                    type="button"
+                    className={action.danger ? 'surface-menu-item--danger' : undefined}
+                    role={
+                      action.checked === undefined
+                        ? 'menuitem'
+                        : action.type === 'checkbox'
+                          ? 'menuitemcheckbox'
+                          : 'menuitemradio'
+                    }
+                    aria-checked={action.checked}
+                    disabled={action.disabled}
+                    aria-haspopup={action.submenu ? 'menu' : undefined}
+                    aria-expanded={action.submenu ? submenuId === action.id : undefined}
+                    onPointerEnter={(event) => {
+                      if (action.submenu) {
+                        submenuOwner.current = event.currentTarget
+                        setSubmenuId(action.id)
+                      } else if (submenuId) {
+                        setSubmenuId(null)
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (action.submenu && event.key === 'ArrowRight') {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        submenuOwner.current = event.currentTarget
+                        submenuFocus.current = true
+                        setSubmenuId(action.id)
+                      }
+                    }}
+                    onClick={(event) => {
+                      if (action.submenu) {
+                        submenuOwner.current = event.currentTarget
+                        submenuFocus.current = true
+                        setSubmenuId(action.id)
+                        return
+                      }
+                      close(true)
+                      action.onSelect()
+                    }}
+                  >
+                    {action.icon ? <span className="surface-menu-icon">{action.icon}</span> : null}
+                    <span className="surface-menu-label">
+                      {action.label}
+                      {action.detail ? <small>{action.detail}</small> : null}
+                    </span>
+                    {action.submenu ? (
+                      <ChevronRight size={14} />
+                    ) : action.checked || action.active ? (
+                      <span aria-hidden="true" className="surface-menu-check">
+                        ✓
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+      {open && nested
+        ? createPortal(
+            <div
+              className="surface-menu surface-submenu"
+              role="menu"
+              tabIndex={-1}
+              aria-label={actions.find((action) => action.id === submenuId)?.label}
+              ref={submenu}
+              style={submenuPosition}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' || event.key === 'ArrowLeft') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setSubmenuId(null)
+                  submenuOwner.current?.focus({preventScroll: true})
+                  return
+                }
+                if (event.key === 'Tab') {
+                  close(true)
+                  return
+                }
+                if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                  event.preventDefault()
+                  const items = [
+                    ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                      '[role^="menuitem"]:not(:disabled)',
+                    ),
+                  ]
+                  if (!items.length) return
+                  const at = items.indexOf(document.activeElement as HTMLButtonElement)
+                  items[
+                    event.key === 'Home'
+                      ? 0
+                      : event.key === 'End'
+                        ? items.length - 1
+                        : (at + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length
+                  ]?.focus()
+                }
+              }}
+            >
+              {nested.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  className={action.danger ? 'surface-menu-item--danger' : undefined}
+                  role={
+                    action.checked === undefined
+                      ? 'menuitem'
+                      : action.type === 'checkbox'
+                        ? 'menuitemcheckbox'
+                        : 'menuitemradio'
+                  }
+                  aria-checked={action.checked}
+                  disabled={action.disabled}
+                  onClick={() => {
+                    close(true)
+                    action.onSelect()
+                  }}
+                >
+                  {action.icon ? <span className="surface-menu-icon">{action.icon}</span> : null}
+                  <span className="surface-menu-label">
+                    {action.label}
+                    {action.detail ? <small>{action.detail}</small> : null}
+                  </span>
+                  {action.checked ? (
+                    <span aria-hidden="true" className="surface-menu-check">
+                      ✓
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  )
+}
+
+/** Closed dialogs remain mounted, so hiding a settings panel cannot discard a draft. */
+export function DialogSurface({
+  open,
+  title,
+  onClose,
+  busy = false,
+  children,
+  className = '',
+  closeLabel = '关闭',
+}: {
+  open: boolean
+  title: string
+  onClose: () => void
+  busy?: boolean
+  children: ReactNode
+  className?: string
+  closeLabel?: string
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const restore = useRef<HTMLElement | null>(null)
+  const titleId = useId()
+
+  useEffect(() => {
+    const element = dialog.current
+    if (!element) return
+    if (open && !element.open) {
+      restore.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      window.dispatchEvent(new CustomEvent(openedEvent, {detail: titleId}))
+      element.showModal()
+    } else if (!open && element.open) {
+      element.close()
+      if (restore.current?.isConnected) restore.current.focus({preventScroll: true})
+    }
+  }, [open, titleId])
+
+  useEffect(
+    () => () => {
+      dialog.current?.close()
+      if (restore.current?.isConnected) restore.current.focus({preventScroll: true})
+    },
+    [],
+  )
+
+  return createPortal(
+    <dialog
+      ref={dialog}
+      className={`surface-dialog ${className}`}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!busy) onClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
+        const el = dialog.current
+        if (!el) return
+        const focusable = [
+          ...el.querySelectorAll<HTMLElement>(
+            'a[href],button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])',
+          ),
+        ].filter((node) => node.getClientRects().length > 0)
+        if (!focusable.length) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        const active = document.activeElement as HTMLElement | null
+        if (event.shiftKey) {
+          if (!active || active === first || !el.contains(active)) {
+            event.preventDefault()
+            last.focus()
+          }
+        } else if (active === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget || busy) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        if (
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom
+        ) {
+          onClose()
+        }
+      }}
+    >
+      <header className="surface-dialog-header">
+        <h2 id={titleId}>{title}</h2>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={closeLabel}
+          disabled={busy}
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
+      </header>
+      {children}
+    </dialog>,
+    document.body,
+  )
+}
+
+/** Unified non-blocking confirmation dialog built on DialogSurface. */
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  detail,
+  confirmLabel = '确认',
+  cancelLabel = '取消',
+  danger = false,
+  busy = false,
+  onConfirm,
+  onCancel,
+  children,
+}: {
+  open: boolean
+  title: string
+  message: ReactNode
+  detail?: ReactNode
+  confirmLabel?: string
+  cancelLabel?: string
+  danger?: boolean
+  busy?: boolean
+  onConfirm: () => void
+  onCancel: () => void
+  children?: ReactNode
+}) {
+  return (
+    <DialogSurface
+      open={open}
+      title={title}
+      busy={busy}
+      onClose={onCancel}
+      className="surface-confirm-dialog"
+    >
+      <div className="surface-confirm-body">
+        <p>{message}</p>
+        {detail ? <div className="surface-confirm-detail">{detail}</div> : null}
+        {children}
+      </div>
+      <footer className="surface-confirm-footer">
+        <button type="button" disabled={busy} onClick={onCancel}>
+          {cancelLabel}
+        </button>
+        <button
+          type="button"
+          className={danger ? 'surface-btn--danger' : 'surface-btn--primary'}
+          disabled={busy}
+          onClick={onConfirm}
+        >
+          {busy ? '处理中…' : confirmLabel}
+        </button>
+      </footer>
+    </DialogSurface>
+  )
+}
+
+/** Unified text-input modal replacing window.prompt (which Electron does not support). */
+export function PromptDialog({
+  open,
+  title,
+  description,
+  label,
+  placeholder,
+  defaultValue = '',
+  confirmLabel = '确认',
+  cancelLabel = '取消',
+  multiline = false,
+  busy = false,
+  validate,
+  onSubmit,
+  onCancel,
+}: {
+  open: boolean
+  title: string
+  description?: ReactNode
+  label?: string
+  placeholder?: string
+  defaultValue?: string
+  confirmLabel?: string
+  cancelLabel?: string
+  multiline?: boolean
+  busy?: boolean
+  validate?: (value: string) => string
+  onSubmit: (value: string) => void
+  onCancel: () => void
+}) {
+  const [value, setValue] = useState(defaultValue)
+  const [error, setError] = useState('')
+  const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (open) {
+      setValue(defaultValue)
+      setError('')
+      requestAnimationFrame(() => inputRef.current?.focus())
+    }
+  }, [open, defaultValue])
+
+  const validationError = validate ? validate(value) : !value.trim() ? '请输入内容' : ''
+
+  return (
+    <DialogSurface
+      open={open}
+      title={title}
+      busy={busy}
+      onClose={onCancel}
+      className="surface-confirm-dialog"
+    >
+      <form
+        className="surface-prompt-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (busy) return
+          if (validationError) {
+            setError(validationError)
+            return
+          }
+          onSubmit(value.trim())
+        }}
+      >
+        <div className="surface-confirm-body">
+          {description ? <p>{description}</p> : null}
+          <label className="surface-prompt-label">
+            {label ? <span>{label}</span> : null}
+            {multiline ? (
+              <textarea
+                ref={inputRef}
+                rows={3}
+                value={value}
+                placeholder={placeholder}
+                disabled={busy}
+                onChange={(event) => {
+                  setValue(event.target.value)
+                  setError('')
+                }}
+              />
+            ) : (
+              <input
+                ref={inputRef}
+                type="text"
+                value={value}
+                placeholder={placeholder}
+                disabled={busy}
+                onChange={(event) => {
+                  setValue(event.target.value)
+                  setError('')
+                }}
+              />
+            )}
+          </label>
+          {error ? (
+            <p className="surface-prompt-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <footer className="surface-confirm-footer">
+          <button type="button" disabled={busy} onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button
+            type="submit"
+            className="surface-btn--primary"
+            disabled={busy || Boolean(validationError)}
+          >
+            {busy ? '处理中…' : confirmLabel}
+          </button>
+        </footer>
+      </form>
+    </DialogSurface>
+  )
+}

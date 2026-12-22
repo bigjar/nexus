@@ -1,0 +1,186 @@
+/* Winter Snow Animated Skin (Antigravity-inspired obsidian night + localized composer snowdrift + bounce + frost crystals) */
+.winter-composer-snow {
+  position: absolute;
+  left: -24px;
+  right: -24px;
+  bottom: calc(100% - 2px);
+  width: calc(100% + 48px);
+  height: 152px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Deep obsidian night palette accents when Winter Snow skin is active, keeping surfaces derived from --bg so custom user backgrounds remain intact. */
+:root[data-skin="winter-snow"][data-theme="dark"] {
+  --sidebar: color-mix(in srgb, var(--bg) 95%, #7ea8e8);
+  --sidebar-hover: color-mix(in srgb, #cce2ff 8%, transparent);
+  --sidebar-active: color-mix(in srgb, #cce2ff 13%, transparent);
+  --panel: color-mix(in srgb, var(--bg) 91%, #89b4f0);
+  --raised: color-mix(in srgb, var(--bg) 87%, #89b4f0);
+  --line: rgba(202, 226, 255, 0.13);
+  --muted: #8b95a8;
+}
+
+:root[data-skin="winter-snow"][data-theme="light"] {
+  --sidebar: color-mix(in srgb, var(--bg) 94%, #4f86c6);
+  --sidebar-hover: color-mix(in srgb, #3b74b8 9%, transparent);
+  --sidebar-active: color-mix(in srgb, #3b74b8 14%, transparent);
+  --panel: color-mix(in srgb, var(--bg) 96%, #ffffff);
+  --raised: color-mix(in srgb, var(--bg) 92%, #4f86c6);
+  --line: rgba(84, 128, 180, 0.18);
+}
+
+/* Frosted obsidian composer shell */
+:root[data-skin="winter-snow"][data-theme="dark"] .composer {
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid rgba(206, 228, 255, 0.22);
+  box-shadow:
+    0 0 0 1px rgba(196, 224, 255, 0.08),
+    0 18px 56px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(235, 245, 255, 0.14);
+}
+
+:root[data-skin="winter-snow"][data-theme="dark"] .message-queue {
+  margin-bottom: 12px;
+  background: color-mix(in srgb, var(--panel) 84%, #070a10);
+  border-color: rgba(206, 228, 255, 0.18);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-skin="winter-snow"][data-theme="light"] .message-queue {
+  margin-bottom: 12px;
+  background: color-mix(in srgb, var(--panel) 90%, #ffffff);
+  border-color: rgba(116, 162, 216, 0.28);
+  backdrop-filter: blur(12px);
+}
+
+:root[data-skin="winter-snow"][data-theme="light"] .composer {
+  background: color-mix(in srgb, var(--panel) 94%, #ffffff);
+  border: 1px solid rgba(116, 162, 216, 0.34);
+  box-shadow:
+    0 14px 40px rgba(72, 114, 168, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+:root[data-skin="winter-snow"] .composer-context {
+  background: transparent;
+  border-bottom-color: rgba(202, 226, 255, 0.09);
+}
+
+:root[data-skin="winter-snow"] .composer > *:not(.winter-snow-cap):not(.winter-frost-wrap):not(.winter-composer-snow) {
+  position: relative;
+  z-index: 2;
+}
+
+/* Organic snowdrift cap resting along the top ridge of Composer */
+.winter-snow-cap {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  bottom: calc(100% - 1px);
+  height: 13px;
+  pointer-events: none;
+  z-index: 3;
+  filter: drop-shadow(0 2px 6px rgba(186, 218, 255, 0.28));
+}
+
+.winter-snow-cap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Clipped crystalline frost layer inside Composer corners */
+.winter-frost-wrap {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.winter-frost-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Settings preview card for Animated Skins */
+.settings-skin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.settings-skin-preview {
+  position: relative;
+  height: 64px;
+  border-radius: 9px;
+  border: 1px solid #8883;
+  overflow: hidden;
+}
+
+.settings-skin-preview--none {
+  background: var(--panel);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 10px;
+}
+
+.settings-skin-preview--none::after {
+  content: "";
+  width: 78%;
+  height: 22px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+}
+
+.settings-skin-preview--winter {
+  background:
+    radial-gradient(circle at 18% 24%, #ffffffcc 0 1.2px, transparent 1.6px),
+    radial-gradient(circle at 38% 16%, #dceeffaa 0 1px, transparent 1.5px),
+    radial-gradient(circle at 62% 28%, #ffffffdd 0 1.4px, transparent 1.9px),
+    radial-gradient(circle at 82% 18%, #cde4ff99 0 1px, transparent 1.5px),
+    radial-gradient(circle at 48% 42%, #ffffff99 0 1px, transparent 1.4px),
+    radial-gradient(circle at 75% 44%, #e2f1ffbb 0 1.2px, transparent 1.6px),
+    linear-gradient(180deg, #05070b 0%, #0d121b 100%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 10px;
+}
+
+.settings-skin-preview--winter::before {
+  content: "";
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 31px;
+  height: 5px;
+  border-radius: 6px 6px 1px 1px;
+  background: linear-gradient(180deg, #f4f9ff, #c5dbf4);
+  box-shadow: 0 1px 6px rgba(190, 220, 255, 0.45);
+}
+
+.settings-skin-preview--winter::after {
+  content: "";
+  width: 78%;
+  height: 22px;
+  border-radius: 8px;
+  border: 1px solid rgba(206, 228, 255, 0.28);
+  background:
+    radial-gradient(circle at 95% 25%, rgba(220, 238, 255, 0.32), transparent 46%),
+    radial-gradient(circle at 6% 90%, rgba(210, 232, 255, 0.22), transparent 38%),
+    #11151d;
+}
+
+@media (max-width: 680px) {
+  .settings-skin-grid {
+    grid-template-columns: 1fr;
+  }
+}

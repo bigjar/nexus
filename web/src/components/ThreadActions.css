@@ -1,0 +1,162 @@
+.surface-dialog.thread-action-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 22px 24px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog, 16px);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 45%);
+  overflow: auto;
+  box-sizing: border-box;
+}
+:root[data-theme=light] .surface-dialog.thread-action-dialog {
+  box-shadow: 0 20px 56px rgb(0 0 0 / 16%);
+}
+.surface-dialog.thread-action-dialog > .surface-dialog-header {
+  height: auto;
+  padding: 0;
+  border-bottom: 0;
+  margin-bottom: 12px;
+  gap: 12px;
+}
+.surface-dialog.thread-action-dialog > .surface-dialog-header h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--theme-ink, var(--text));
+}
+.surface-dialog.thread-action-dialog > .surface-dialog-header .icon-button {
+  width: 28px;
+  height: 28px;
+  margin-right: -4px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.surface-dialog.thread-action-dialog > .surface-dialog-header .icon-button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--sidebar-hover);
+}
+.surface-dialog.thread-action-dialog > label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.surface-dialog.thread-action-dialog > label > input {
+  height: 38px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.surface-dialog.thread-action-dialog > label > input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.surface-dialog.thread-action-dialog > p {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--secondary);
+  margin: 0 0 12px;
+}
+.surface-dialog.thread-action-dialog > strong {
+  display: block;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+:root[data-theme=light] .surface-dialog.thread-action-dialog > strong {
+  background: var(--raised);
+}
+.surface-dialog.thread-action-dialog > .thread-action-detail {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 0;
+}
+.surface-dialog.thread-action-dialog > p[role=alert] {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--diff-removed) 12%, transparent);
+  color: var(--diff-removed);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.surface-dialog.thread-action-dialog > button {
+  margin-top: 12px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.surface-dialog.thread-action-dialog > footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 22px;
+}
+.surface-dialog.thread-action-dialog > footer > button {
+  min-height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+}
+.surface-dialog.thread-action-dialog > footer > button:hover:not(:disabled) {
+  background: var(--sidebar-hover);
+}
+.surface-dialog.thread-action-dialog > footer > .thread-action-confirm {
+  border-color: transparent;
+  background: var(--theme-ink, var(--text));
+  color: var(--bg);
+}
+.surface-dialog.thread-action-dialog > footer > .thread-action-confirm:hover:not(:disabled) {
+  background: var(--theme-ink, var(--text));
+  opacity: .88;
+}
+.surface-dialog.thread-action-dialog > footer > .thread-delete-confirm {
+  border-color: transparent;
+  background: #d93836;
+  color: #fff;
+}
+.surface-dialog.thread-action-dialog > footer > .thread-delete-confirm:hover:not(:disabled) {
+  background: #c42f2d;
+}
+.surface-dialog.thread-action-dialog button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.surface-dialog.thread-action-dialog button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.thread-menu-notice{position:fixed;z-index:var(--z-toast,1700);bottom:24px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 32px);display:flex;align-items:center;gap:16px;border:1px solid var(--line);border-radius:var(--radius-menu,12px);padding:10px 14px;background:var(--panel);box-shadow:0 6px 28px rgb(0 0 0 / 24%);font-size:13px;color:var(--text)}.thread-menu-notice>button{background:none;border:0;font-size:18px;color:var(--muted);cursor:pointer}.thread-menu-notice--error{color:var(--status-danger,#f87171)}
+.thread-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:6px}.thread-item--unread>.thread-row>span{font-weight:550}
+.thread-item--menu{background:var(--sidebar-hover)}

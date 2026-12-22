@@ -1,0 +1,342 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		13D2BD3166DBF63E4178FE12 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9693F0212D114CE98020D079 /* SettingsView.swift */; };
+		228FB8759B313FF60F998945 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 929B435307ACEB3764B248AE /* RootView.swift */; };
+		42FD79B0E2F3C9E37E4642AA /* NexusMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F743157A0E2C770A1C869EF /* NexusMobileApp.swift */; };
+		498B618CD919EEB3A323F96C /* MainWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 041694D630D10267AF07E173 /* MainWorkspaceView.swift */; };
+		5670D254D8F29560E5A894F1 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE2E7B8C471941DB3A923D17 /* LoginView.swift */; };
+		66765DAD92EF1ED361E396A0 /* NexusCore in Frameworks */ = {isa = PBXBuildFile; productRef = C829923C8E5C90883F18F85A /* NexusCore */; };
+		700EFFC692F1004567435F9B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 811BA7A297F2C0B508E20B26 /* Assets.xcassets */; };
+		7C27787AB9014CB3DBA9E5D0 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E94D0820DAB684CD420F06 /* ChatView.swift */; };
+		93FBED906A30C0BD9C3F8F4D /* InteractionCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = F798DD0B3A1FA49AB3A08EDA /* InteractionCards.swift */; };
+		9AE2BAE1C5A6D0A6EEADCD5A /* AppViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFFD2E3B0B023968A952DE51 /* AppViewModel.swift */; };
+		A193BF345F85ABB24BF1B8CF /* BrandMarkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2163027CF9FD4754A27A3AAE /* BrandMarkView.swift */; };
+		E1100001A1B2C3D4E5F60001 /* LocalNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2200001A1B2C3D4E5F60001 /* LocalNotifier.swift */; };
+		E1100002A1B2C3D4E5F60002 /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2200002A1B2C3D4E5F60002 /* MarkdownView.swift */; };
+		E1100003A1B2C3D4E5F60003 /* ProjectSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2200003A1B2C3D4E5F60003 /* ProjectSheets.swift */; };
+		E1100004A1B2C3D4E5F60004 /* VoiceInputController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2200004A1B2C3D4E5F60004 /* VoiceInputController.swift */; };
+		E1100006A1B2C3D4E5F60006 /* AttachmentHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2200006A1B2C3D4E5F60006 /* AttachmentHelper.swift */; };
+		E1100005A1B2C3D4E5F60005 /* mermaid.min.js in Resources */ = {isa = PBXBuildFile; fileRef = E2200005A1B2C3D4E5F60005 /* mermaid.min.js */; };
+		F3BCBB5D6FAA6934FF9E3E18 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C85E46BBFB967C6E90B8BAF9 /* Theme.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		041694D630D10267AF07E173 /* MainWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWorkspaceView.swift; sourceTree = "<group>"; };
+		1F743157A0E2C770A1C869EF /* NexusMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NexusMobileApp.swift; sourceTree = "<group>"; };
+		2163027CF9FD4754A27A3AAE /* BrandMarkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandMarkView.swift; sourceTree = "<group>"; };
+		25E94D0820DAB684CD420F06 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		811BA7A297F2C0B508E20B26 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		929B435307ACEB3764B248AE /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		9693F0212D114CE98020D079 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		BE2E7B8C471941DB3A923D17 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		BFC8B7F884059A4B378BD0FB /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BFFD2E3B0B023968A952DE51 /* AppViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppViewModel.swift; sourceTree = "<group>"; };
+		C85E46BBFB967C6E90B8BAF9 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		D172460B1AE6BF8E7E474BF6 /* NexusMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NexusMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E2200001A1B2C3D4E5F60001 /* LocalNotifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNotifier.swift; sourceTree = "<group>"; };
+		E2200002A1B2C3D4E5F60002 /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
+		E2200003A1B2C3D4E5F60003 /* ProjectSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSheets.swift; sourceTree = "<group>"; };
+		E2200004A1B2C3D4E5F60004 /* VoiceInputController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInputController.swift; sourceTree = "<group>"; };
+		E2200006A1B2C3D4E5F60006 /* AttachmentHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentHelper.swift; sourceTree = "<group>"; };
+		E2200005A1B2C3D4E5F60005 /* mermaid.min.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = mermaid.min.js; sourceTree = "<group>"; };
+		F798DD0B3A1FA49AB3A08EDA /* InteractionCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractionCards.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3A9676FF86D868C9D59195DA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				66765DAD92EF1ED361E396A0 /* NexusCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3CDE1DB76AD8747A2B1AD43B /* NexusMobile */ = {
+			isa = PBXGroup;
+			children = (
+				1F743157A0E2C770A1C869EF /* NexusMobileApp.swift */,
+				C85E46BBFB967C6E90B8BAF9 /* Theme.swift */,
+				BFFD2E3B0B023968A952DE51 /* AppViewModel.swift */,
+				E2200001A1B2C3D4E5F60001 /* LocalNotifier.swift */,
+				E2200004A1B2C3D4E5F60004 /* VoiceInputController.swift */,
+				E2200006A1B2C3D4E5F60006 /* AttachmentHelper.swift */,
+				7EBDB2B4C56345EF3DB557C7 /* Views */,
+				811BA7A297F2C0B508E20B26 /* Assets.xcassets */,
+				E2200005A1B2C3D4E5F60005 /* mermaid.min.js */,
+				BFC8B7F884059A4B378BD0FB /* Info.plist */,
+			);
+			path = NexusMobile;
+			sourceTree = "<group>";
+		};
+		7EBDB2B4C56345EF3DB557C7 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				929B435307ACEB3764B248AE /* RootView.swift */,
+				BE2E7B8C471941DB3A923D17 /* LoginView.swift */,
+				041694D630D10267AF07E173 /* MainWorkspaceView.swift */,
+				25E94D0820DAB684CD420F06 /* ChatView.swift */,
+				F798DD0B3A1FA49AB3A08EDA /* InteractionCards.swift */,
+				9693F0212D114CE98020D079 /* SettingsView.swift */,
+				2163027CF9FD4754A27A3AAE /* BrandMarkView.swift */,
+				E2200002A1B2C3D4E5F60002 /* MarkdownView.swift */,
+				E2200003A1B2C3D4E5F60003 /* ProjectSheets.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		B814FDF432F32090DF0609D7 = {
+			isa = PBXGroup;
+			children = (
+				3CDE1DB76AD8747A2B1AD43B /* NexusMobile */,
+				EFE8F187883B7144E16572CD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		EFE8F187883B7144E16572CD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D172460B1AE6BF8E7E474BF6 /* NexusMobile.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F641100CF4C5DB247864DE3F /* NexusMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 947558B5F092EA69BF39A679 /* Build configuration list for PBXNativeTarget "NexusMobile" */;
+			buildPhases = (
+				F104ED00C0F69FCA9EE5B785 /* Sources */,
+				3A9676FF86D868C9D59195DA /* Frameworks */,
+				E22B8C1F57C72BFD29FF179A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NexusMobile;
+			packageProductDependencies = (
+				C829923C8E5C90883F18F85A /* NexusCore */,
+			);
+			productName = NexusMobile;
+			productReference = D172460B1AE6BF8E7E474BF6 /* NexusMobile.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		8E5406F13FE202032BB7B114 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					F641100CF4C5DB247864DE3F = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 226E2AF7AD4735B6624951B4 /* Build configuration list for PBXProject "NexusMobile" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				en,
+				Base,
+			);
+			mainGroup = B814FDF432F32090DF0609D7;
+			packageReferences = (
+				2FE90BAB38B1FE40D96E463E /* XCLocalSwiftPackageReference "../NexusCore" */,
+			);
+			productRefGroup = EFE8F187883B7144E16572CD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F641100CF4C5DB247864DE3F /* NexusMobile */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E22B8C1F57C72BFD29FF179A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				700EFFC692F1004567435F9B /* Assets.xcassets in Resources */,
+				E1100005A1B2C3D4E5F60005 /* mermaid.min.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F104ED00C0F69FCA9EE5B785 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				42FD79B0E2F3C9E37E4642AA /* NexusMobileApp.swift in Sources */,
+				F3BCBB5D6FAA6934FF9E3E18 /* Theme.swift in Sources */,
+				9AE2BAE1C5A6D0A6EEADCD5A /* AppViewModel.swift in Sources */,
+				228FB8759B313FF60F998945 /* RootView.swift in Sources */,
+				5670D254D8F29560E5A894F1 /* LoginView.swift in Sources */,
+				498B618CD919EEB3A323F96C /* MainWorkspaceView.swift in Sources */,
+				7C27787AB9014CB3DBA9E5D0 /* ChatView.swift in Sources */,
+				93FBED906A30C0BD9C3F8F4D /* InteractionCards.swift in Sources */,
+				13D2BD3166DBF63E4178FE12 /* SettingsView.swift in Sources */,
+				A193BF345F85ABB24BF1B8CF /* BrandMarkView.swift in Sources */,
+				E1100001A1B2C3D4E5F60001 /* LocalNotifier.swift in Sources */,
+				E1100002A1B2C3D4E5F60002 /* MarkdownView.swift in Sources */,
+				E1100003A1B2C3D4E5F60003 /* ProjectSheets.swift in Sources */,
+				E1100004A1B2C3D4E5F60004 /* VoiceInputController.swift in Sources */,
+				E1100006A1B2C3D4E5F60006 /* AttachmentHelper.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0851A36B01DD15F487894C3A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4044086B61CB2FBA40C4FF16 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		454ED19FB3816F2D50448B64 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VC9238Z858;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NexusMobile/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.6.19;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bigjar.workbench.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F3F91D524533AE8537659C62 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VC9238Z858;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NexusMobile/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.6.19;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bigjar.workbench.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		226E2AF7AD4735B6624951B4 /* Build configuration list for PBXProject "NexusMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4044086B61CB2FBA40C4FF16 /* Debug */,
+				0851A36B01DD15F487894C3A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		947558B5F092EA69BF39A679 /* Build configuration list for PBXNativeTarget "NexusMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				454ED19FB3816F2D50448B64 /* Debug */,
+				F3F91D524533AE8537659C62 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		2FE90BAB38B1FE40D96E463E /* XCLocalSwiftPackageReference "../NexusCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../NexusCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C829923C8E5C90883F18F85A /* NexusCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NexusCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 8E5406F13FE202032BB7B114 /* Project object */;
+}

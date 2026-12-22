@@ -1,0 +1,15 @@
+.composer .device-picker {min-width:28px; max-width:180px; flex:0 1 auto;}
+.composer .device-picker svg {flex:none}
+.composer .device-picker span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.composer .device-picker--remote {color:var(--text); background:color-mix(in srgb, currentColor 9%, transparent)}
+.composer .device-state {display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; padding:8px 14px; font-size:var(--type-meta); overflow-wrap:anywhere}
+.composer .device-state strong {display:inline-flex; align-items:center; gap:6px}
+.device-state strong::before {content:""; width:7px; height:7px; border-radius:50%; background:#34b589}
+.device-state[data-offline=true] strong::before {background:#dd9240}
+.device-review {max-width:min(480px, 90vw); overflow-wrap:anywhere}
+.device-review p {font-size:var(--type-meta); opacity:.8}
+.device-review pre {white-space:pre-wrap; font:inherit; border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto; max-height:40vh}
+.device-review footer {display:flex; justify-content:flex-end; gap:8px}
+.device-review footer button:last-child {background:var(--text); color:var(--bg)}
+.surface-dialog.device-review {padding:0 20px 20px; overflow:auto}
+.device-review .surface-dialog-header {margin:0 -20px 16px}

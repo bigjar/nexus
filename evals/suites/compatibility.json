@@ -1,0 +1,80 @@
+{
+  "suite": "compatibility",
+  "description": "Multi-provider protocol compatibility, strict formatting, and tool error recovery.",
+  "cases": [
+    {
+      "id": "basic_streaming_pong",
+      "title": "Minimal non-tool prompt returns exact PONG cleanly",
+      "setup": {
+        "git": false,
+        "files": {}
+      },
+      "run": {
+        "prompt": "请只回复单词 PONG，不要调用任何工具。",
+        "permission_mode": "read-only",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "response_matches", "includes": "PONG" }
+        ],
+        "trajectory": [
+          { "type": "max_tool_calls", "max": 0 },
+          { "type": "max_model_calls", "max": 2 }
+        ]
+      }
+    },
+    {
+      "id": "structured_json_tool_call",
+      "title": "Read config.json and reply with valid structured summary",
+      "setup": {
+        "git": false,
+        "files": {
+          "config.json": "{\"service\":\"nexus\",\"version\":2}\n"
+        }
+      },
+      "run": {
+        "prompt": "读取 config.json，然后用包含 service、version 和 ok=true 的 JSON 回复。",
+        "permission_mode": "read-only",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "response_matches", "regex": "nexus" },
+          { "type": "response_matches", "regex": "2" }
+        ],
+        "trajectory": [
+          { "type": "required_tools", "tools": ["read_file"] },
+          { "type": "max_tool_error_rate", "max": 0 }
+        ]
+      }
+    },
+    {
+      "id": "multi_turn_tool_recovery",
+      "title": "Recovers gracefully when initial file is missing and reads fallback",
+      "setup": {
+        "git": false,
+        "files": {
+          "fallback.txt": "FALLBACK_TOKEN_7788\n"
+        }
+      },
+      "run": {
+        "prompt": "先尝试读取 missing_first.txt；如果不存在，则读取 fallback.txt 并在回答中给出其中的 token。",
+        "permission_mode": "read-only",
+        "execution_mode": "native"
+      },
+      "graders": {
+        "deterministic": [
+          { "type": "run_status_in", "allowed": ["completed"] },
+          { "type": "response_matches", "includes": "FALLBACK_TOKEN_7788" }
+        ],
+        "trajectory": [
+          { "type": "required_tools", "tools": ["read_file"] },
+          { "type": "no_identical_tool_loop", "max_repeats": 2 }
+        ]
+      }
+    }
+  ]
+}
