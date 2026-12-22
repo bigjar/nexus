@@ -429,7 +429,7 @@ pub async fn execute(ctx: Arc<RunContext>, args: &Value) -> Result<Value> {
             true,
         )
         .await
-    } else {
+    } else if crate::runtime::use_external_codex_engine(&scope.ctx) {
         #[cfg(feature = "app-server")]
         {
             crate::runtime::app_server::evaluate(scope.ctx.clone(), format!("{system}\n{packet}"))
@@ -437,8 +437,26 @@ pub async fn execute(ctx: Arc<RunContext>, args: &Value) -> Result<Value> {
         }
         #[cfg(not(feature = "app-server"))]
         {
-            Err(anyhow::anyhow!("此构建没有官方app-server"))
+            crate::gateway::completion(
+                scope.ctx.clone(),
+                scope.ctx.model.clone(),
+                "hook_agent",
+                system,
+                packet,
+                true,
+            )
+            .await
         }
+    } else {
+        crate::gateway::completion(
+            scope.ctx.clone(),
+            scope.ctx.model.clone(),
+            "hook_agent",
+            system,
+            packet,
+            true,
+        )
+        .await
     };
     scope.urgent_cleanup.store(
         result.is_err() || scope.ctx.cancel.is_cancelled(),

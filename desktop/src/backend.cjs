@@ -28,7 +28,7 @@ function baseBackendEnvironment(source,o,token){
   if((o.platform||process.platform)==='win32'){
     for(const name of ['USERPROFILE','APPDATA','LOCALAPPDATA','USERNAME','COMSPEC','PATHEXT','TMP','ProgramFiles','ProgramFiles(x86)','ProgramData','SystemDrive'])if(source[name])env[name]=source[name]
   }
-  for(const name of ['PATH','HOME','USER','LOGNAME','SHELL','TMPDIR','TEMP','SystemRoot','WINDIR','LANG','LC_ALL','DISPLAY','XAUTHORITY','NODE_EXTRA_CA_CERTS','SSH_AUTH_SOCK','NEXUS_CODEX_BIN','WORKBENCH_CODEX_BIN','WORKBENCH_BROWSER_TIMEOUT_MS','WORKBENCH_JS_HOST','WORKBENCH_JS_HOST_SHA256'])if(source[name])env[name]=source[name]
+  for(const name of ['PATH','HOME','USER','LOGNAME','SHELL','TMPDIR','TEMP','SystemRoot','WINDIR','LANG','LC_ALL','DISPLAY','XAUTHORITY','NODE_EXTRA_CA_CERTS','SSH_AUTH_SOCK','NEXUS_ENGINE','NEXUS_CODEX_BIN','WORKBENCH_CODEX_BIN','WORKBENCH_BROWSER_TIMEOUT_MS','WORKBENCH_JS_HOST','WORKBENCH_JS_HOST_SHA256'])if(source[name])env[name]=source[name]
   Object.assign(env,{WORKBENCH_DESKTOP_TOKEN:token,WORKBENCH_BROWSER_SERVICE:o.browser,WORKBENCH_BROWSER_NODE:o.node,ELECTRON_RUN_AS_NODE:'1',WORKBENCH_BROWSER_HEADLESS:'1'})
   if(o.browserExecutable)env.WORKBENCH_BROWSER_EXECUTABLE_PATH=o.browserExecutable
   if(o.nativeBrowser?.url&&o.nativeBrowser?.token){env.WORKBENCH_NATIVE_BROWSER_URL=o.nativeBrowser.url;env.WORKBENCH_NATIVE_BROWSER_TOKEN=o.nativeBrowser.token}

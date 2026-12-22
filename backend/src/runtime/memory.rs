@@ -143,8 +143,16 @@ pub async fn run(
         let runs = app.store.runs(Some(tid))?;
         let mut snippets = Vec::new();
         for run in runs.into_iter().take(4) {
-            let prompt = run["request"]["message"].as_str().unwrap_or("").trim();
-            let answer = run["answer"].as_str().unwrap_or("").trim();
+            let prompt = run["request"]["prompt"]
+                .as_str()
+                .or_else(|| run["request"]["message"].as_str())
+                .unwrap_or("")
+                .trim();
+            let answer = run["result"]
+                .as_str()
+                .or_else(|| run["answer"].as_str())
+                .unwrap_or("")
+                .trim();
             if !prompt.is_empty() || !answer.is_empty() {
                 snippets.push(format!(
                     "User: {}\nAssistant: {}",

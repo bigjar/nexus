@@ -276,24 +276,17 @@ pub async fn execute(ctx: Arc<RunContext>) -> Result<String> {
             .ok_or_else(|| anyhow::anyhow!("App回执缺失"))?;
         receipt["delivery_started"] = json!(true);
         ctx.app.store.put("mcp_app_action", action_id, receipt)?;
-        #[cfg(feature = "app-server")]
-        {
-            let text = crate::runtime::app_server::run(
-                ctx.clone(),
-                Some(format!(
-                    "用户已批准此插件App消息（来源App {app_id}）：\n{}",
-                    params["content"]["text"].as_str().unwrap_or("")
-                )),
-            )
-            .await?;
-            let result = crate::plugin_hooks::lifecycle::finish(&ctx, text).await?;
-            crate::plugin_hooks::asynchronous::settle(&ctx, false).await?;
-            result.text
-        }
-        #[cfg(not(feature = "app-server"))]
-        {
-            anyhow::bail!("此构建未包含官方聊天内核");
-        }
+        let text = crate::runtime::run_conversation_engine(
+            ctx.clone(),
+            Some(format!(
+                "用户已批准此插件App消息（来源App {app_id}）：\n{}",
+                params["content"]["text"].as_str().unwrap_or("")
+            )),
+        )
+        .await?;
+        let result = crate::plugin_hooks::lifecycle::finish(&ctx, text).await?;
+        crate::plugin_hooks::asynchronous::settle(&ctx, false).await?;
+        result.text
     } else {
         "已保存App上下文，将用于后续聊天。".into()
     };

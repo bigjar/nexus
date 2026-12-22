@@ -21,6 +21,7 @@ pub(crate) mod app_server;
 mod delivery_followup;
 #[cfg(feature = "app-server")]
 pub(crate) mod memory;
+pub(crate) mod native_loop;
 #[cfg(feature = "app-server")]
 pub use app_server::Control;
 #[cfg(feature = "app-server")]
@@ -44,6 +45,7 @@ pub struct Runtime {
     pub jobs: Mutex<HashMap<String, Arc<crate::processes::Job>>>,
     pub hook_tasks: Mutex<crate::plugin_hooks::asynchronous::Registry>,
     pub hook_models: Mutex<HashMap<String, Arc<crate::plugin_hooks::models::Scope>>>,
+    pub native_steers: Mutex<HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>>,
 }
 impl Default for Runtime {
     fn default() -> Self {
@@ -63,6 +65,7 @@ impl Default for Runtime {
             jobs: Default::default(),
             hook_tasks: Default::default(),
             hook_models: Default::default(),
+            native_steers: Default::default(),
         }
     }
 }
@@ -870,31 +873,44 @@ impl Workbench {
     }
 }
 
+pub(crate) fn use_external_codex_engine(ctx: &RunContext) -> bool {
+    let explicit = std::env::var("NEXUS_ENGINE")
+        .ok()
+        .map(|v| v.trim().to_ascii_lowercase());
+    matches!(explicit.as_deref(), Some("codex" | "app-server"))
+        && !ctx.app.app_server_executable.as_os_str().is_empty()
+        && ctx.app.app_server_executable.is_file()
+}
+
+pub(crate) async fn run_conversation_engine(
+    ctx: Arc<RunContext>,
+    feedback: Option<String>,
+) -> Result<String> {
+    if use_external_codex_engine(&ctx) {
+        #[cfg(feature = "app-server")]
+        {
+            return app_server::run(ctx, feedback).await;
+        }
+    }
+    native_loop::run(ctx, feedback).await
+}
+
 async fn run(ctx: Arc<RunContext>) -> Result<()> {
     let is_acp = ctx.model.is_antigravity_acp();
     let mut text = if is_acp {
         antigravity_acp::run(ctx.clone(), None).await?
+    } else if matches!(
+        ctx.request.operation,
+        Some(crate::types::RunOperation::McpAppContext { .. })
+    ) {
+        crate::mcp_apps::context::execute(ctx.clone()).await?
+    } else if matches!(
+        ctx.request.operation,
+        Some(crate::types::RunOperation::McpApp { .. })
+    ) {
+        crate::mcp_apps::execute(ctx.clone()).await?
     } else {
-        #[cfg(feature = "app-server")]
-        {
-            if matches!(
-                ctx.request.operation,
-                Some(crate::types::RunOperation::McpAppContext { .. })
-            ) {
-                crate::mcp_apps::context::execute(ctx.clone()).await?
-            } else if matches!(
-                ctx.request.operation,
-                Some(crate::types::RunOperation::McpApp { .. })
-            ) {
-                crate::mcp_apps::execute(ctx.clone()).await?
-            } else {
-                app_server::run(ctx.clone(), None).await?
-            }
-        }
-        #[cfg(not(feature = "app-server"))]
-        {
-            missing_kernel().await?
-        }
+        run_conversation_engine(ctx.clone(), None).await?
     };
     crate::plugin_hooks::asynchronous::settle(&ctx, false).await?;
     ensure!(!ctx.cancel.is_cancelled(), "任务已取消");
@@ -923,7 +939,7 @@ async fn run(ctx: Arc<RunContext>) -> Result<()> {
         ctx.emit(
             json!({"kind":"delivery_verification_requested","message":"正在补充最终代码验收"}),
         )?;
-        text = app_server::run(ctx.clone(), Some(feedback)).await?;
+        text = run_conversation_engine(ctx.clone(), Some(feedback)).await?;
         crate::plugin_hooks::asynchronous::settle(&ctx, false).await?;
         ensure!(!ctx.cancel.is_cancelled(), "任务已取消");
     }
@@ -952,7 +968,7 @@ async fn run(ctx: Arc<RunContext>) -> Result<()> {
             }
             #[cfg(feature = "app-server")]
             {
-                text = app_server::run(
+                text = run_conversation_engine(
                     ctx.clone(),
                     Some(format!(
                         "独立审查要求修订，不扩大授权：{}",
@@ -1236,15 +1252,16 @@ pub(crate) async fn steer(
     if ctx.model.is_antigravity_acp() {
         return antigravity_acp::steer(ctx, text, attachments).await;
     }
+    if native_loop::steer(ctx, text, attachments).await? {
+        return Ok(true);
+    }
     #[cfg(feature = "app-server")]
     {
-        app_server::steer(ctx, text, attachments).await
+        if use_external_codex_engine(ctx) {
+            return app_server::steer(ctx, text, attachments).await;
+        }
     }
-    #[cfg(not(feature = "app-server"))]
-    {
-        let _ = (text, attachments);
-        anyhow::bail!("此构建未包含 Codex app-server")
-    }
+    Ok(false)
 }
 
 #[cfg(test)]
