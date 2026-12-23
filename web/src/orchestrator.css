@@ -52,8 +52,13 @@
 .orch-studio input:focus-visible,
 .orch-studio select:focus-visible,
 .orch-studio textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 1.5px solid color-mix(in srgb, var(--theme-ink) 24%, transparent);
+  outline-offset: 1px;
+}
+
+.orch-studio .orch-compose-textarea:focus-visible,
+.orch-studio .orch-steer-input:focus-visible {
+  outline: none;
 }
 
 .orch-truncate {
@@ -417,7 +422,7 @@
 }
 
 .orch-compose-card:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  border-color: color-mix(in srgb, var(--theme-ink) 18%, transparent);
 }
 
 .orch-mode-strip {
