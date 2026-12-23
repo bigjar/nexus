@@ -6,11 +6,15 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Columns2,
   Folder,
+  FolderGit2,
   GitBranch,
   GitMerge,
   GitPullRequestDraft,
+  Globe,
   History,
+  Maximize2,
   MessageSquarePlus,
   Play,
   Plus,
@@ -19,12 +23,17 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Square,
+  TerminalSquare,
   Trash2,
   Trophy,
   X,
 } from 'lucide-react'
 import { fetchThread, resolveToolApproval } from '../lib/stream'
 import type { ConversationMessage, ModelInfo } from '../types'
+import { BrowserPanel } from './BrowserPanel'
+import { ErrorBoundary } from './ErrorBoundary'
+import { OrchestratorTerminalDrawer } from './OrchestratorTerminalDrawer'
+import { OrchestratorWorktrees, type DashboardRunSummary } from './OrchestratorWorktrees'
 import '../orchestrator.css'
 
 type OrchestrationMode = 'write_review' | 'dag_parallel' | 'compete' | 'coordinator'
@@ -455,6 +464,9 @@ export interface OrchestratorWorkspaceProps {
   projectName: string
   projects?: Array<{ id: string; name: string }>
   onSelectProject?: (projectId: string) => void
+  browserThreadId?: string | null
+  onEnsureBrowserThread?: () => Promise<string>
+  supportsImages?: boolean
   modelInfo: ModelInfo
   onBackToChat: () => void
 }
@@ -464,13 +476,22 @@ export function OrchestratorWorkspace({
   projectName,
   projects = [],
   onSelectProject,
+  browserThreadId = null,
+  onEnsureBrowserThread,
+  supportsImages = false,
   modelInfo,
 }: OrchestratorWorkspaceProps) {
   const [runs, setRuns] = useState<RunListItem[]>([])
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [composeMode, setComposeMode] = useState(false)
+  const [worktreesMode, setWorktreesMode] = useState(false)
   const [stageView, setStageView] = useState<StageView>('stream')
+  const [splitPaneMode, setSplitPaneMode] = useState(false)
+  const [terminalOpen, setTerminalOpen] = useState(false)
+  const [designModeOpen, setDesignModeOpen] = useState(false)
+  const [ensuredBrowserThreadId, setEnsuredBrowserThreadId] = useState<string | null>(null)
+  const [designBusy, setDesignBusy] = useState(false)
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
   const [openPopover, setOpenPopover] = useState<ComposerPopover>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
@@ -492,8 +513,8 @@ export function OrchestratorWorkspace({
   // Plan gate drafts
   const [planDrafts, setPlanDrafts] = useState<PlanDraftItem[]>([])
 
-  // Live worker thread transcript
-  const [liveMessages, setLiveMessages] = useState<ConversationMessage[]>([])
+  // Live worker thread transcripts (supports both Single Focus & Split-Pane parallel polling)
+  const [liveMessagesByThread, setLiveMessagesByThread] = useState<Record<string, ConversationMessage[]>>({})
 
   // Diff & inline annotations
   const [diffText, setDiffText] = useState('')
@@ -501,9 +522,10 @@ export function OrchestratorWorkspace({
   const [annotatingLine, setAnnotatingLine] = useState<{ file: string; line: number } | null>(null)
   const [annotationDraft, setAnnotationDraft] = useState('')
 
-  // Bottom Steer / Re-dispatch dock
+  // Bottom Steer / Re-dispatch dock & per-pane split steer notes
   const [redispatchModel, setRedispatchModel] = useState('')
   const [redispatchNote, setRedispatchNote] = useState('')
+  const [paneSteerNotes, setPaneSteerNotes] = useState<Record<string, string>>({})
 
   // Integration & Safe Merge Confirm dialog
   const [integrationDiffText, setIntegrationDiffText] = useState('')
@@ -565,6 +587,8 @@ export function OrchestratorWorkspace({
     setSelectedRunId(null)
     setDetail(null)
     setComposeMode(false)
+    setWorktreesMode(false)
+    setEnsuredBrowserThreadId(null)
     setOpenPopover(null)
     setError('')
     setNotice('')
@@ -616,9 +640,9 @@ export function OrchestratorWorkspace({
     void loadDetail()
 
     let buffer = ''
-    void fetch(`/api/orchestrations/${encodeURIComponent(selectedRunId)}/events`, {
+    void fetch(`/api/orchestrations/${encodeURIComponent(selectedRunId)}/stream`, {
       signal: controller.signal,
-      headers: { Accept: 'text/event-stream' },
+      headers: { Accept: 'application/x-ndjson' },
     })
       .then(async (res) => {
         if (!res.ok || !res.body) return
@@ -628,23 +652,20 @@ export function OrchestratorWorkspace({
           const { done, value } = await reader.read()
           if (done) break
           buffer += decoder.decode(value, { stream: true })
-          const parts = buffer.split('\n\n')
-          buffer = parts.pop() || ''
-          for (const frame of parts) {
-            const dataLine = frame
-              .split('\n')
-              .find((l) => l.startsWith('data:'))
-              ?.slice(5)
-              .trim()
-            if (!dataLine) continue
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+          for (const rawLine of lines) {
+            const line = rawLine.trim()
+            if (!line) continue
             try {
-              const evt = JSON.parse(dataLine)
-              if (evt.snapshot) {
-                setDetail(evt.snapshot as RunDetail)
+              const evt = JSON.parse(line)
+              const snap = evt.detail || evt.snapshot
+              if (snap) {
+                setDetail(snap as RunDetail)
                 void loadRuns()
               }
             } catch {
-              // ignore malformed SSE chunk
+              // ignore heartbeat or malformed NDJSON line
             }
           }
         }
@@ -709,31 +730,58 @@ export function OrchestratorWorkspace({
     [taskDispatches, selectedDispatchId],
   )
 
-  // Load real worker thread transcript for Live Stream view
+  // Load real worker thread transcripts (Single Focus OR Split-Pane parallel polling)
+  const watchedThreadIds = useMemo(() => {
+    if (stageView !== 'stream' || composeMode || worktreesMode || !detail) return []
+    if (splitPaneMode) {
+      const ids = new Set<string>()
+      for (const task of detail.tasks) {
+        const latest =
+          detail.dispatches.find((d) => d.id === task.accepted_dispatch_id) ||
+          [...detail.dispatches].reverse().find((d) => d.task_id === task.id && d.role === 'author') ||
+          [...detail.dispatches].reverse().find((d) => d.task_id === task.id)
+        if (latest?.workbench_thread_id) ids.add(latest.workbench_thread_id)
+      }
+      return Array.from(ids)
+    }
+    return selectedDispatch?.workbench_thread_id ? [selectedDispatch.workbench_thread_id] : []
+  }, [stageView, composeMode, worktreesMode, detail, splitPaneMode, selectedDispatch?.workbench_thread_id])
+
+  const watchedKey = watchedThreadIds.join('|')
+  const anyWatchedRunning = Boolean(
+    detail &&
+      (splitPaneMode
+        ? detail.dispatches.some((d) => d.status === 'running')
+        : selectedDispatch?.status === 'running'),
+  )
+
   useEffect(() => {
-    const threadId = selectedDispatch?.workbench_thread_id
-    if (stageView !== 'stream' || !threadId || composeMode) {
-      setLiveMessages([])
-      return
-    }
+    if (!watchedThreadIds.length) return
     const controller = new AbortController()
-    const load = () => {
-      fetchThread(threadId, controller.signal)
-        .then((td) => {
-          if (!controller.signal.aborted) {
-            setLiveMessages((td.messages || []).filter((m) => m.role === 'assistant').slice(-6))
-          }
-        })
-        .catch(() => {})
+    const loadAll = () => {
+      for (const tid of watchedThreadIds) {
+        fetchThread(tid, controller.signal)
+          .then((td) => {
+            if (!controller.signal.aborted) {
+              const msgs = (td.messages || []).filter((m) => m.role === 'assistant').slice(-6)
+              setLiveMessagesByThread((prev) => ({ ...prev, [tid]: msgs }))
+            }
+          })
+          .catch(() => {})
+      }
     }
-    load()
-    const timer =
-      selectedDispatch.status === 'running' ? window.setInterval(load, 2800) : null
+    loadAll()
+    const timer = anyWatchedRunning ? window.setInterval(loadAll, 2800) : null
     return () => {
       controller.abort()
       if (timer !== null) window.clearInterval(timer)
     }
-  }, [stageView, selectedDispatch?.workbench_thread_id, selectedDispatch?.status, detail?.run.updated_at, composeMode])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedKey, anyWatchedRunning, detail?.run.updated_at])
+
+  const liveMessages = selectedDispatch?.workbench_thread_id
+    ? liveMessagesByThread[selectedDispatch.workbench_thread_id] || []
+    : []
 
   // Load dispatch diff when viewing Diff tab
   useEffect(() => {
@@ -915,19 +963,25 @@ export function OrchestratorWorkspace({
     }
   }
 
-  const triggerRedispatch = async (includeAnnotations: boolean) => {
-    if (!detail || !selectedTask || busy) return
+  const triggerRedispatch = async (
+    includeAnnotations: boolean,
+    overrideTaskId?: string,
+    overrideNote?: string,
+  ) => {
+    const targetTaskId = overrideTaskId || selectedTask?.id
+    if (!detail || !targetTaskId || busy) return
+    const effectiveNote = (overrideNote !== undefined ? overrideNote : redispatchNote).trim()
     setBusy(true)
     setError('')
     try {
       const res = await fetch(
-        `/api/orchestrations/${encodeURIComponent(detail.run.id)}/tasks/${encodeURIComponent(selectedTask.id)}/dispatch`,
+        `/api/orchestrations/${encodeURIComponent(detail.run.id)}/tasks/${encodeURIComponent(targetTaskId)}/dispatch`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            author: redispatchModel ? { model: redispatchModel } : undefined,
-            note: redispatchNote.trim() || undefined,
+            author: !overrideTaskId && redispatchModel ? { model: redispatchModel } : undefined,
+            note: effectiveNote || undefined,
             include_annotations: includeAnnotations,
           }),
         },
@@ -935,16 +989,84 @@ export function OrchestratorWorkspace({
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || '派发修订失败')
       setDetail(data as RunDetail)
-      setRedispatchNote('')
+      if (overrideTaskId) {
+        setPaneSteerNotes((prev) => ({ ...prev, [overrideTaskId]: '' }))
+      } else {
+        setRedispatchNote('')
+      }
       setOpenPopover(null)
       setStageView('stream')
-      setNotice('已向当前 Worker 派发定向修订')
+      setNotice('已向目标 Worker 派发定向修订')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '派发修订失败')
     } finally {
       setBusy(false)
     }
   }
+
+  const toggleDesignMode = async () => {
+    if (designModeOpen) {
+      setDesignModeOpen(false)
+      return
+    }
+    setDesignModeOpen(true)
+    if (!browserThreadId && !ensuredBrowserThreadId && onEnsureBrowserThread) {
+      setDesignBusy(true)
+      try {
+        const tid = await onEnsureBrowserThread()
+        setEnsuredBrowserThreadId(tid)
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : '初始化 Design Mode 预览会话失败')
+      } finally {
+        setDesignBusy(false)
+      }
+    }
+  }
+
+  const handleDesignReference = (text: string) => {
+    const clean = text.trim()
+    if (!clean) return
+    if (showingComposer || worktreesMode) {
+      setWorktreesMode(false)
+      setComposeMode(true)
+      setCreateGoal((prev) => (prev.trim() ? `${prev.trim()}\n\n${clean}` : clean))
+      setNotice('已将 Design Mode 页面元素/截图上下文注入编排目标')
+      setTimeout(() => composerRef.current?.focus(), 0)
+    } else if (splitPaneMode && selectedTaskId) {
+      setPaneSteerNotes((prev) => ({
+        ...prev,
+        [selectedTaskId]: prev[selectedTaskId]?.trim()
+          ? `${prev[selectedTaskId].trim()}\n${clean}`
+          : clean,
+      }))
+      setNotice('已将 Design Mode 上下文注入当前分屏 Worker 插话框')
+    } else {
+      setRedispatchNote((prev) => (prev.trim() ? `${prev.trim()}\n${clean}` : clean))
+      setStageView('stream')
+      setNotice('已将 Design Mode 页面上下文注入当前 Worker 修订框')
+    }
+  }
+
+  const activeBrowserThreadId = browserThreadId || ensuredBrowserThreadId
+
+  const dashboardRuns = useMemo<DashboardRunSummary[]>(
+    () =>
+      runs.map((item) => ({
+        id: item.run.id,
+        title: item.run.title,
+        modeLabel: modeLabel(item.run.mode),
+        status: item.run.status,
+        statusLabel: statusLabel(item.run.status),
+        dotClass: statusDotClass(item.run.status),
+        pillClass: statusPillClass(item.run.status),
+        baseSha: item.run.base_sha,
+        acceptedTasks: item.task_counts.accepted,
+        totalTasks: item.task_counts.total,
+        pendingApprovals: item.pending_approvals,
+        totalTokens: item.usage.total_tokens,
+      })),
+    [runs],
+  )
 
   const selectCompeteWinner = async (taskId: string, dispatchId: string) => {
     if (!detail || busy) return
@@ -1089,6 +1211,7 @@ export function OrchestratorWorkspace({
 
   const openComposer = () => {
     setComposeMode(true)
+    setWorktreesMode(false)
     setHistoryDrawerOpen(false)
     setOpenPopover(null)
     setError('')
@@ -1106,18 +1229,31 @@ export function OrchestratorWorkspace({
             title="打开编排历史记录"
             onClick={() => setHistoryDrawerOpen(true)}
           >
-            {showingComposer ? (
+            {showingComposer || worktreesMode ? (
               <History size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
             ) : (
               <span className={statusDotClass(detail.run.status)} />
             )}
             <span className="orch-truncate">
-              {showingComposer ? `编排记录 (${runs.length})` : detail.run.title}
+              {showingComposer || worktreesMode ? `编排记录 (${runs.length})` : detail.run.title}
             </span>
             <ChevronDown size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
           </button>
 
-          {!showingComposer ? (
+          <button
+            type="button"
+            className="orch-btn orch-btn--sm"
+            aria-pressed={worktreesMode}
+            onClick={() => {
+              setWorktreesMode((v) => !v)
+              setOpenPopover(null)
+            }}
+          >
+            <FolderGit2 size={13} />
+            Worktree 看板
+          </button>
+
+          {!showingComposer && !worktreesMode ? (
             <span className="orch-pill orch-tabular">
               {detail.usage.total_tokens.toLocaleString()} tok ·{' '}
               {detail.tasks.filter((t) => t.status === 'accepted').length}/{detail.tasks.length}
@@ -1125,7 +1261,7 @@ export function OrchestratorWorkspace({
           ) : null}
         </div>
 
-        {!showingComposer ? (
+        {!showingComposer && !worktreesMode ? (
           <div className="orch-topbar-center">
             <div className="orch-seg" role="tablist" aria-label="工作台视图">
               {(
@@ -1153,13 +1289,38 @@ export function OrchestratorWorkspace({
         ) : null}
 
         <div className="orch-topbar-right">
-          {showingComposer ? (
+          <button
+            type="button"
+            className="orch-btn orch-btn--sm"
+            aria-pressed={terminalOpen}
+            title="切换内嵌 PTY 终端"
+            onClick={() => setTerminalOpen((v) => !v)}
+          >
+            <TerminalSquare size={13} />
+            终端
+          </button>
+
+          <button
+            type="button"
+            className="orch-btn orch-btn--sm"
+            aria-pressed={designModeOpen}
+            title="打开 Design Mode 内嵌浏览器预览（支持选取页面元素/截图注入指令）"
+            onClick={() => void toggleDesignMode()}
+          >
+            <Globe size={13} />
+            Design Mode
+          </button>
+
+          {showingComposer || worktreesMode ? (
             <>
               {detail ? (
                 <button
                   type="button"
                   className="orch-btn orch-btn--sm"
-                  onClick={() => setComposeMode(false)}
+                  onClick={() => {
+                    setComposeMode(false)
+                    setWorktreesMode(false)
+                  }}
                 >
                   返回当前运行
                 </button>
@@ -1232,10 +1393,26 @@ export function OrchestratorWorkspace({
         </div>
       </header>
 
-      {/* ====================================================================
-          VIEW A: Serene Full-Canvas Composer (Empty / New Run)
-         ==================================================================== */}
-      {showingComposer ? (
+      {/* Main Split Container (Left: Orchestrator Stage + PTY Terminal | Right: Design Mode Browser) */}
+      <div className="orch-workspace-split">
+        <div className="orch-workspace-main">
+          {worktreesMode ? (
+            <div className="orch-stage-body">
+              <OrchestratorWorktrees
+                projectName={projectName}
+                runs={dashboardRuns}
+                onOpenRun={(runId, splitMode, view = 'stream') => {
+                  setSelectedRunId(runId)
+                  setWorktreesMode(false)
+                  setComposeMode(false)
+                  setSplitPaneMode(splitMode)
+                  setStageView(view)
+                }}
+                onNewRun={openComposer}
+                onOpenTerminal={() => setTerminalOpen(true)}
+              />
+            </div>
+          ) : showingComposer ? (
         <div className="orch-compose-canvas">
           <div className="orch-compose-col">
             <div className="orch-compose-hero">
@@ -1581,34 +1758,59 @@ export function OrchestratorWorkspace({
            ==================================================================== */
         <>
           {detail.tasks.length > 0 && (stageView === 'stream' || stageView === 'diff') ? (
-            <div className="orch-worker-strip" role="tablist" aria-label="子 Worker 切换">
-              {detail.tasks.map((task) => {
-                const latestAuthor = [...detail.dispatches]
-                  .reverse()
-                  .find((d) => d.task_id === task.id && d.role === 'author')
-                const eb = latestAuthor ? engineBadge(latestAuthor.engine) : null
-                const isSelected = selectedTaskId === task.id
-                return (
+            <div className="orch-worker-bar">
+              <div className="orch-worker-tabs-scroll" role="tablist" aria-label="子 Worker 切换">
+                {detail.tasks.map((task) => {
+                  const latestAuthor = [...detail.dispatches]
+                    .reverse()
+                    .find((d) => d.task_id === task.id && d.role === 'author')
+                  const eb = latestAuthor ? engineBadge(latestAuthor.engine) : null
+                  const isSelected = selectedTaskId === task.id
+                  return (
+                    <button
+                      key={task.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      className="orch-worker-tab"
+                      title={task.title}
+                      onClick={() => setSelectedTaskId(task.id)}
+                    >
+                      <span className={statusDotClass(task.status)} />
+                      <span>{task.title}</span>
+                      {eb ? <span className={`${eb.cls} orch-pill--xs`}>{eb.short}</span> : null}
+                      <span className="orch-tabular" style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        {latestAuthor && latestAuthor.diff_stats.files > 0
+                          ? `+${latestAuthor.diff_stats.additions}/-${latestAuthor.diff_stats.deletions}`
+                          : statusLabel(task.status)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {stageView === 'stream' ? (
+                <div className="orch-seg" role="group" aria-label="实况排布模式">
                   <button
-                    key={task.id}
                     type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    className="orch-worker-tab"
-                    title={task.title}
-                    onClick={() => setSelectedTaskId(task.id)}
+                    className="orch-seg-btn"
+                    aria-selected={!splitPaneMode}
+                    onClick={() => setSplitPaneMode(false)}
                   >
-                    <span className={statusDotClass(task.status)} />
-                    <span>{task.title}</span>
-                    {eb ? <span className={`${eb.cls} orch-pill--xs`}>{eb.short}</span> : null}
-                    <span className="orch-tabular" style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      {latestAuthor && latestAuthor.diff_stats.files > 0
-                        ? `+${latestAuthor.diff_stats.additions}/-${latestAuthor.diff_stats.deletions}`
-                        : statusLabel(task.status)}
-                    </span>
+                    <Maximize2 size={12} />
+                    单聚焦
                   </button>
-                )
-              })}
+                  <button
+                    type="button"
+                    className="orch-seg-btn"
+                    aria-selected={splitPaneMode}
+                    onClick={() => setSplitPaneMode(true)}
+                  >
+                    <Columns2 size={12} />
+                    并排分屏 ({detail.tasks.length})
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -1703,8 +1905,150 @@ export function OrchestratorWorkspace({
               </div>
             ) : null}
 
-            {/* VIEW 1: LIVE STREAM */}
-            {stageView === 'stream' ? (
+            {/* VIEW 1: LIVE STREAM (Single Focus OR Orca Split-Pane Parallel Monitoring) */}
+            {stageView === 'stream' && splitPaneMode ? (
+              <div className="orch-split-grid">
+                {detail.tasks.map((task) => {
+                  const disps = detail.dispatches.filter((d) => d.task_id === task.id)
+                  const revs = detail.reviews.filter((r) => r.task_id === task.id)
+                  const latestAuthor =
+                    disps.find((d) => d.id === task.accepted_dispatch_id) ||
+                    [...disps].reverse().find((d) => d.role === 'author') ||
+                    disps[disps.length - 1] ||
+                    null
+                  const eb = latestAuthor ? engineBadge(latestAuthor.engine) : null
+                  const paneMsgs = latestAuthor?.workbench_thread_id
+                    ? liveMessagesByThread[latestAuthor.workbench_thread_id] || []
+                    : []
+                  const paneNote = paneSteerNotes[task.id] || ''
+                  return (
+                    <section
+                      key={task.id}
+                      className={`orch-split-pane${selectedTaskId === task.id ? ' orch-split-pane--active' : ''}`}
+                      onClick={() => setSelectedTaskId(task.id)}
+                    >
+                      <header className="orch-split-head">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flex: 1 }}>
+                          <span className={statusDotClass(task.status)} />
+                          <strong className="orch-truncate" title={task.title}>
+                            {task.title}
+                          </strong>
+                          {eb ? <span className={`${eb.cls} orch-pill--xs`}>{eb.short}</span> : null}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                          {latestAuthor && latestAuthor.diff_stats.files > 0 ? (
+                            <button
+                              type="button"
+                              className="orch-btn orch-btn--ghost orch-btn--sm orch-tabular"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedTaskId(task.id)
+                                setSelectedDispatchId(latestAuthor.id)
+                                setStageView('diff')
+                              }}
+                            >
+                              +{latestAuthor.diff_stats.additions}/-{latestAuthor.diff_stats.deletions}
+                            </button>
+                          ) : (
+                            <span className={statusPillClass(task.status)}>{statusLabel(task.status)}</span>
+                          )}
+                          <button
+                            type="button"
+                            className="orch-btn orch-btn--ghost orch-btn--sm"
+                            title="聚焦此 Worker"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedTaskId(task.id)
+                              setSplitPaneMode(false)
+                            }}
+                          >
+                            <Maximize2 size={12} />
+                          </button>
+                        </div>
+                      </header>
+
+                      <div className="orch-split-scroll">
+                        {disps.length === 0 ? (
+                          <div className="orch-row-meta">
+                            <span className="orch-dot orch-dot--running" />
+                            <span>等待 Worker 启动…</span>
+                          </div>
+                        ) : (
+                          disps.map((d) => (
+                            <div key={d.id} className="orch-stream-card">
+                              <div className="orch-row-between">
+                                <span className="orch-row-meta" style={{ color: 'var(--text)', fontWeight: 500 }}>
+                                  {d.role === 'reviewer' ? '盲审' : `Author #${d.attempt}`} · {shortModelDisplay(d.model)}
+                                </span>
+                                <span className="orch-row-meta orch-tabular">
+                                  {d.usage.total_tokens.toLocaleString()} tok
+                                </span>
+                              </div>
+                              {d.summary ? <p className="orch-stream-text">{d.summary}</p> : null}
+                              {d.error ? (
+                                <div style={{ color: 'var(--status-danger)', fontSize: 12 }}>{d.error}</div>
+                              ) : null}
+                              {d.checks.map((c, idx) => (
+                                <div key={idx} className="orch-tool-row">
+                                  <span className="orch-truncate">$ {c.command}</span>
+                                  <span className={`orch-pill orch-pill--xs ${c.passed ? 'orch-pill--ok' : 'orch-pill--err'}`}>
+                                    {c.passed ? 'PASS' : 'FAIL'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ))
+                        )}
+
+                        {paneMsgs.map((msg) => (
+                          <div key={String(msg.id)} className="orch-stream-card orch-stream-card--live">
+                            <div className="orch-row-meta orch-tabular">
+                              <span className="orch-pill orch-pill--running orch-pill--xs">实时输出</span>
+                              <span>{formatClock(msg.created_at)}</span>
+                            </div>
+                            <p className="orch-stream-text">{msg.content}</p>
+                          </div>
+                        ))}
+
+                        {revs.map((rev) => (
+                          <div key={rev.id} className="orch-stream-card orch-stream-card--review">
+                            <div className="orch-row-between">
+                              <strong style={{ fontSize: 12.5 }}>第 {rev.round} 轮盲审</strong>
+                              <span className={statusPillClass(rev.verdict)}>{statusLabel(rev.verdict)}</span>
+                            </div>
+                            <p className="orch-stream-text">{rev.summary}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <form
+                        className="orch-split-steer"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          if (!paneNote.trim()) return
+                          void triggerRedispatch(true, task.id, paneNote)
+                        }}
+                      >
+                        <input
+                          value={paneNote}
+                          onChange={(e) =>
+                            setPaneSteerNotes((prev) => ({ ...prev, [task.id]: e.target.value }))
+                          }
+                          placeholder="向此 Worker 插话纠偏…"
+                        />
+                        <button
+                          type="submit"
+                          className="orch-btn orch-btn--ink orch-btn--sm"
+                          disabled={busy || !paneNote.trim()}
+                        >
+                          <Send size={11} />
+                        </button>
+                      </form>
+                    </section>
+                  )
+                })}
+              </div>
+            ) : stageView === 'stream' ? (
               <div className="orch-stream-wrap">
                 {selectedTask ? (
                   <div className="orch-row-between" style={{ paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
@@ -2599,8 +2943,8 @@ export function OrchestratorWorkspace({
             )}
           </div>
 
-          {/* Sticky Bottom Steer / Re-dispatch Dock (Stream View) */}
-          {stageView === 'stream' && selectedTask ? (
+          {/* Sticky Bottom Steer / Re-dispatch Dock (Single-Focus Stream View) */}
+          {stageView === 'stream' && !splitPaneMode && selectedTask ? (
             <div className="orch-steer-dock">
               <form
                 className="orch-steer-form"
@@ -2693,6 +3037,68 @@ export function OrchestratorWorkspace({
           </footer>
         </>
       )}
+
+          {/* Collapsible Embedded Worktree PTY Terminal Drawer */}
+          {terminalOpen ? (
+            <OrchestratorTerminalDrawer
+              projectId={projectId}
+              threadId={selectedDispatch?.workbench_thread_id || null}
+              title={
+                selectedTask?.worktree_key
+                  ? `终端 · ${selectedTask.worktree_key}`
+                  : `终端 · ${projectName}`
+              }
+              onClose={() => setTerminalOpen(false)}
+            />
+          ) : null}
+        </div>
+
+        {/* Right-Side Orca Design Mode: Embedded Live Browser Preview + Element/Screenshot Context */}
+        {designModeOpen ? (
+          <aside className="orch-design-pane" aria-label="Design Mode 实时预览">
+            <header className="orch-design-head">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                <Globe size={14} />
+                Design Mode · 实时预览
+              </span>
+              <button
+                type="button"
+                className="orch-btn orch-btn--ghost orch-btn--sm"
+                aria-label="关闭 Design Mode"
+                onClick={() => setDesignModeOpen(false)}
+              >
+                <X size={14} />
+              </button>
+            </header>
+            <div className="orch-design-tip">
+              打开本地预览页后，使用下方工具栏的「引用选区 / 截屏引用」可直接将页面元素与截图注入编排指令或 Worker 修订框。
+            </div>
+            <div className="orch-design-body">
+              {designBusy ? (
+                <div className="orch-term-loading">正在初始化项目预览会话…</div>
+              ) : activeBrowserThreadId ? (
+                <ErrorBoundary label="Design Mode 预览" compact>
+                  <BrowserPanel
+                    key={`${projectId}:${activeBrowserThreadId}`}
+                    visible
+                    threadId={activeBrowserThreadId}
+                    workspaceId={projectId}
+                    running={false}
+                    supportsImages={supportsImages}
+                    onClose={() => setDesignModeOpen(false)}
+                    onInputBusy={() => {}}
+                    onReference={(text) => handleDesignReference(text)}
+                  />
+                </ErrorBoundary>
+              ) : (
+                <div className="orch-term-loading">
+                  未检测到可用预览会话，请先在左侧任一项目发起一次对话或点击上方重试。
+                </div>
+              )}
+            </div>
+          </aside>
+        ) : null}
+      </div>
 
       {/* Slide-over History Drawer (Replaces Permanent 288px Double Sidebar) */}
       {historyDrawerOpen ? (

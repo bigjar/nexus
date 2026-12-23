@@ -901,6 +901,13 @@ export default function App() {
                 chatStorage().setItem('agent-project', id)
                 setRunOptions((current) => ({ ...current, workspace_id: id }))
               }}
+              browserThreadId={
+                activeId ||
+                threads.find((t) => t.workspace_id === runOptions.workspace_id && !t.archived)?.id ||
+                null
+              }
+              onEnsureBrowserThread={ensureVoiceThread}
+              supportsImages={selectedSupportsImages === true}
               modelInfo={modelInfo}
               onBackToChat={() => setManagementView(null)}
             />
