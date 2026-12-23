@@ -68,9 +68,23 @@
   border-bottom-color: rgba(202, 226, 255, 0.09);
 }
 
-:root[data-skin="winter-snow"] .composer > *:not(.winter-snow-cap):not(.winter-frost-wrap):not(.winter-composer-snow) {
+:root[data-skin="winter-snow"] .composer > .composer-context,
+:root[data-skin="winter-snow"] .composer > .composer-input-wrap,
+:root[data-skin="winter-snow"] .composer > .composer-toolbar,
+:root[data-skin="winter-snow"] .composer > .composer-plugin-references,
+:root[data-skin="winter-snow"] .composer > .composer-dictation-status,
+:root[data-skin="winter-snow"] .composer > .composer-voice-status,
+:root[data-skin="winter-snow"] .composer > .draft-status,
+:root[data-skin="winter-snow"] .composer > .attachment-editor,
+:root[data-skin="winter-snow"] .composer > .device-state,
+:root[data-skin="winter-snow"] .composer > p[role="alert"] {
   position: relative;
   z-index: 2;
+}
+
+:root[data-skin="winter-snow"] .conversation-jump {
+  bottom: 22px;
+  z-index: 12;
 }
 
 /* Organic snowdrift cap resting along the top ridge of Composer */

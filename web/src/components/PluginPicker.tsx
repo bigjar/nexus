@@ -1,5 +1,6 @@
 import { Check, FilePlus2, FolderOpen, ImagePlus, Package, Plus, Search } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import type { Plugin } from '../lib/integrations'
 import type { PluginReference } from './PluginMention'
 
@@ -32,7 +33,10 @@ export function PluginPicker({plugins, selected, loading, error, disabled, conte
   useEffect(() => {
     if (!open) return
     search.current?.focus()
-    const outside = (event: PointerEvent) => {if (!root.current?.contains(event.target as Node)) setOpen(false)}
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!root.current?.contains(target) && !popover.current?.contains(target)) setOpen(false)
+    }
     document.addEventListener('pointerdown', outside)
     window.dispatchEvent(new CustomEvent('nexus:surface-opened',{detail:'composer-add-content'}))
     const other=(event:Event)=>{if((event as CustomEvent).detail!=='composer-add-content')setOpen(false)}
@@ -43,11 +47,11 @@ export function PluginPicker({plugins, selected, loading, error, disabled, conte
   useEffect(() => {if (triggerDisabled) setOpen(false)}, [triggerDisabled])
   const installed = plugins.filter(p => !p.local && p.source !== 'skill-import')
   const items = installed.filter(p => (p.name + ' ' + p.description).toLowerCase().includes(query.trim().toLowerCase()))
-  return <div className="plugin-picker" ref={root} onKeyDown={event => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!open) return
     if (event.key === 'Escape') {event.preventDefault(); event.stopPropagation(); close()}
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const buttons = [...(root.current?.querySelectorAll<HTMLButtonElement>('[data-picker-action]:not(:disabled)') || [])]
+      const buttons = [...(popover.current?.querySelectorAll<HTMLButtonElement>('[data-picker-action]:not(:disabled)') || [])]
       if (!buttons.length) return
       event.preventDefault()
       const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
@@ -55,15 +59,19 @@ export function PluginPicker({plugins, selected, loading, error, disabled, conte
       buttons[next]?.focus()
     }
     if (event.key === 'Tab') {
-      // Close when keyboard focus leaves the popover, while retaining normal Tab order.
-      requestAnimationFrame(() => {if (!root.current?.contains(document.activeElement)) setOpen(false)})
+      // Close when keyboard focus leaves both trigger and portaled popover, while retaining normal Tab order.
+      requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (!root.current?.contains(active) && !popover.current?.contains(active)) setOpen(false)
+      })
     }
-  }}>
+  }
+  return <div className="plugin-picker" ref={root} onKeyDown={handleKeyDown}>
     <button ref={trigger} type="button" className="tool-button tool-button--add" aria-label="添加内容" aria-haspopup="dialog" aria-expanded={open} disabled={triggerDisabled} onClick={() => {
       if (open) {close(); return}
       setQuery(''); onRefresh(); setOpen(true)
     }}><Plus size={19}/></button>
-    {open ? <div ref={popover} className="plugin-picker-popover" style={position} role="dialog" aria-label="添加内容">
+    {open && typeof document !== 'undefined' ? createPortal(<div ref={popover} className="plugin-picker-popover" style={position} role="dialog" aria-label="添加内容" onKeyDown={handleKeyDown}>
       {!query.trim()?<div className="composer-add-actions">
         {onAttachLocal?<button type="button" data-picker-action disabled={attachmentsFull} title={attachmentsFull?'附件已达 5 个上限，请先移除部分附件':undefined} onClick={()=>{close();onAttachLocal()}}><FilePlus2 size={16}/>{attachmentsFull?'添加附件（已达 5 个上限）':'添加附件'}</button>:null}
         {onAttachProject?<button type="button" data-picker-action disabled={attachmentsFull} title={attachmentsFull?'附件已达 5 个上限，请先移除部分附件':undefined} onClick={()=>{close();onAttachProject()}}><FolderOpen size={16}/>{attachmentsFull?'选择项目附件（已达 5 个上限）':'选择项目附件'}</button>:null}
@@ -81,6 +89,6 @@ export function PluginPicker({plugins, selected, loading, error, disabled, conte
         }) : <p role="status">{query.trim() ? '没有匹配的插件' : '暂无已安装的插件'}</p>}
       </div>
       <button type="button" data-picker-action className="plugin-picker-manage" onClick={() => {setOpen(false); onManage()}}>管理插件</button>
-    </div> : null}
+    </div>, document.body) : null}
   </div>
 }

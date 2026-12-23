@@ -47,7 +47,7 @@
 
 .workspace-global-voice:empty{display:none}.workspace-global-voice{padding:5px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
 
-.composer .plugin-picker-popover{position:fixed;z-index:1001;bottom:auto;width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--panel);color:var(--text);border-color:var(--line)}.composer .plugin-picker-search input,.composer .plugin-picker-list>button{color:var(--text)}.composer .plugin-picker-heading,.composer .plugin-picker-list small,.composer .plugin-picker-list p{color:var(--muted)}
+.plugin-picker-popover{position:fixed;z-index:1001;bottom:auto;width:min(360px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--panel);color:var(--text);border-color:var(--line)}.plugin-picker-popover .composer-add-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 
 .voice-popover[popover]{margin:0;inset:auto}
 

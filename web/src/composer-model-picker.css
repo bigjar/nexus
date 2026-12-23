@@ -62,7 +62,7 @@
 }
 
 .codex-model-pill-effort--active {
-  color: #60a5fa;
+  color: var(--accent);
 }
 
 .codex-model-popover {
@@ -145,7 +145,7 @@
 }
 
 .codex-effort-icon-btn.active {
-  color: #60a5fa;
+  color: var(--accent);
 }
 
 .codex-effort-icon-btn:disabled {
@@ -166,7 +166,7 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 1.25;
-  color: #60a5fa;
+  color: var(--accent);
   letter-spacing: 0.01em;
 }
 
@@ -243,7 +243,7 @@
   bottom: 0;
   left: 0;
   border-radius: 999px;
-  background: linear-gradient(90deg, #1f78ff 0%, #3b93ff 100%);
+  background: linear-gradient(90deg, var(--action-blue) 0%, var(--accent) 100%);
   transition: width 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -423,7 +423,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #4ade80;
+  background: var(--status-ok);
   flex-shrink: 0;
 }
 
@@ -488,9 +488,10 @@
 }
 
 .codex-model-ctx-tag {
-  font-size: 10.5px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.06);
 }
@@ -500,7 +501,7 @@
 }
 
 .codex-model-check {
-  color: #60a5fa;
+  color: var(--accent);
 }
 
 .codex-model-list-footer {
@@ -534,6 +535,31 @@
 
 :root[data-theme='light'] .codex-settings-row:hover {
   background: rgba(0, 0, 0, 0.055);
+}
+
+.codex-model-pill:focus-visible,
+.codex-effort-icon-btn:focus-visible,
+.codex-model-switch-btn:focus-visible,
+.codex-persistent-btn:focus-visible,
+.codex-back-btn:focus-visible,
+.codex-model-option:focus-visible,
+.codex-settings-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codex-model-popover,
+  .codex-model-pill,
+  .codex-effort-icon-btn,
+  .codex-model-switch-btn,
+  .codex-slider-fill,
+  .codex-slider-thumb,
+  .codex-persistent-btn,
+  .codex-model-option {
+    animation: none;
+    transition: none;
+  }
 }
 
 @media (max-width: 560px) {

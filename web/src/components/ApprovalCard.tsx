@@ -93,23 +93,25 @@ export function ApprovalCard({
           {risk.label}
         </span>
       </div>
-      {approval.tool === 'nexus_dispatch' ? (
-        <pre className="approval-diff">{approval.summary}</pre>
-      ) : (
-        <p>{approval.summary}</p>
-      )}
-      {approval.paths?.length ? (
-        <div className="approval-paths">
-          {approval.paths.map((item, index) => (
-            <p key={index}>
-              {item.access === 'write' ? '读写' : '只读'}：<code>{item.path}</code>
-            </p>
-          ))}
-        </div>
-      ) : null}
-      {approval.network ? <p>需要网络访问权限</p> : null}
-      {approval.diff ? <pre className="approval-diff">{approval.diff}</pre> : null}
-      {busy ? <small role="status">正在提交审批决定…</small> : null}
+      <div className="approval-body">
+        {approval.tool === 'nexus_dispatch' ? (
+          <pre className="approval-diff">{approval.summary}</pre>
+        ) : (
+          <p>{approval.summary}</p>
+        )}
+        {approval.paths?.length ? (
+          <div className="approval-paths">
+            {approval.paths.map((item, index) => (
+              <p key={index}>
+                {item.access === 'write' ? '读写' : '只读'}：<code>{item.path}</code>
+              </p>
+            ))}
+          </div>
+        ) : null}
+        {approval.network ? <p>需要网络访问权限</p> : null}
+        {approval.diff ? <pre className="approval-diff">{approval.diff}</pre> : null}
+        {busy ? <small role="status">正在提交审批决定…</small> : null}
+      </div>
       <div className="approval-actions">
         <button
           type="button"
@@ -154,11 +156,13 @@ export function ApprovalCard({
                 type="button"
                 className="approve-button--broad"
                 disabled={busy}
+                title="本次运行允许同类修改／相同命令"
+                aria-label="本次运行允许同类修改或相同命令"
                 onClick={() => decide(true, 'run', 'run')}
               >
                 {busy && pendingAction === 'run'
                   ? '处理中…'
-                  : '本次运行允许同类修改／相同命令'}
+                  : '本次运行均允许'}
               </button>
             ) : null}
           </>

@@ -10,8 +10,9 @@
 .command-search-results button:disabled {opacity:.5;cursor:default}
 .command-search-icon {display:flex;flex:none}.command-search-icon svg {width:16px;height:16px;stroke-width:1.7}
 .command-search-label {min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}.command-search-label>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.command-search-label small {font-size:12px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
-.command-search-accessory {max-width:130px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font-size:12px}
-.command-search-shortcut {padding:1px 7px;border-radius:10px;background:var(--sidebar-hover);font-size:12px;line-height:16px;color:var(--secondary)}
+.command-search-accessory {max-width:130px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.command-search-shortcut {padding:1px 7px;border-radius:10px;background:var(--sidebar-hover);font-size:12px;line-height:16px;color:var(--secondary);font-variant-numeric:tabular-nums}
+.command-search-results button:focus-visible,.command-search-footer button:focus-visible,.command-search-footer select:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 .command-search-footer {flex:none;display:flex;align-items:center;gap:8px;margin:0 4px;padding:4px 8px 4px 0;border-top:1px solid var(--line);min-height:40px}.command-search-footer [role=tablist] {display:flex;align-items:center;min-width:0;overflow-x:auto;scrollbar-width:none;flex:1}.command-search-footer button {flex:none;background:transparent;border:0;border-radius:18px;padding:7px 12px;font:inherit;font-size:14px;color:var(--muted);cursor:pointer;line-height:18px}.command-search-footer button[aria-selected=true] {background:var(--sidebar-hover);color:var(--theme-ink)}
 .command-search-footer select {max-width:180px;min-width:0;flex-shrink:1;margin-right:4px;padding:4px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px}.command-search-footer option {background:var(--panel);color:var(--text)}
 .command-search-hint {flex:none;font-size:11px;color:var(--muted);white-space:nowrap}

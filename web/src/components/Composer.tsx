@@ -15,7 +15,7 @@ import { formatError } from '../lib/errors'
 import {AttachmentEditor,type AttachmentEditorHandle} from './Attachments'
 import {ExecutionDevice, RemoteReview, useExecutionDevice} from './ExecutionDevice'
 import {ComposerModelPicker} from './ComposerModelPicker'
-import {ActionMenu} from './InteractionSurface'
+import {ActionMenu, ConfirmDialog} from './InteractionSurface'
 import {attachmentRefs,type AttachmentRef} from '../lib/attachments'
 import {ContinuousVoicePanel} from './ContinuousVoicePanel'
 import {DictationControl} from './DictationControl'
@@ -325,40 +325,11 @@ export function Composer({
   const addReference=(text:string,items:AttachmentRef[]=[],replace=false)=>{setDraft(current=>{const next=replace?items:[...(current.attachments||[]),...items.filter(item=>!current.attachments?.some(existing=>existing.id===item.id))];if(next.length>5){setSubmissionError('附件最多5个；请先移除其他附件再添加。');return current}setSubmissionError('');return {...current,text:replace?text:current.text+(current.text&&text?'\n':'')+text,attachments:next}});textareaRef.current?.focus()}
   useEffect(() => {if(reference)addReference(reference.text||(reference.path?`请参考项目文件：${reference.path}`:''),reference.attachments,reference.replace)}, [reference])
   const [confirmFullAccess, setConfirmFullAccess] = useState(false)
-  const fullAccessRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const attachmentEditor=useRef<AttachmentEditorHandle>(null)
   const [voiceStatusTarget,setVoiceStatusTarget]=useState<HTMLDivElement|null>(null)
   const activePermission = permissionOptions.find((option) => option.mode === permissionMode) ?? permissionOptions[1]
   const PermissionIcon = activePermission.icon
-
-  useEffect(() => {
-    if (!confirmFullAccess) return
-    const raf = requestAnimationFrame(() => {
-      const cancelBtn = fullAccessRef.current?.querySelector<HTMLButtonElement>('button')
-      ;(cancelBtn || fullAccessRef.current)?.focus({ preventScroll: true })
-    })
-    const onPointerDown = (event: PointerEvent) => {
-      if (!fullAccessRef.current?.contains(event.target as Node)) {
-        setConfirmFullAccess(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        setConfirmFullAccess(false)
-        textareaRef.current?.focus({ preventScroll: true })
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      cancelAnimationFrame(raf)
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [confirmFullAccess])
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -647,25 +618,24 @@ export function Composer({
       <div className="composer-voice-status" ref={setVoiceStatusTarget}/>
       {memoryOpen?<LocalMemoryDialog threadId={draftScope.threadId} preferences={draft.memory||{}} onPreferences={next=>setDraft(current=>({...current,memory:next}))} onClose={()=>{setMemoryOpen(false);textareaRef.current?.focus({preventScroll:true})}}/>:null}
       <small className={`draft-status${draftStatus==='草稿已保存'||draftStatus==='正在保存草稿…'?' draft-status--quiet':''}`} role="status">{draftStatus}{draftStatus.includes('冲突')?<button onClick={()=>void reloadDraft()}>重新读取已保存草稿</button>:null}</small>
-      {confirmFullAccess ? (
-        <div ref={fullAccessRef} tabIndex={-1} className="full-access-confirm" role="dialog" aria-label="批准完全访问">
-          <div><ShieldAlert size={17} /><strong>启用完全访问？</strong></div>
-          <p>允许模型访问工作区外的本机文件、运行本地命令并访问网络。启用后，普通本地命令和文件修改不再逐次请求批准。此选择会保存为当前项目的默认权限，新聊天及重启后继续生效。</p>
-          <div>
-            <button type="button" onClick={() => setConfirmFullAccess(false)}>取消</button>
-            <button
-              type="button"
-              className="full-access-approve"
-              onClick={() => {
-                onPermissionChange('full-access', true)
-                setConfirmFullAccess(false)
-              }}
-            >
-              批准并启用
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <ConfirmDialog
+        open={confirmFullAccess}
+        title="启用完全访问？"
+        message="允许模型访问工作区外的本机文件、运行本地命令并访问网络。启用后，普通本地命令和文件修改不再逐次请求批准。"
+        detail={`此选择会保存为当前项目（${projectName}）的默认权限，新聊天及重启后继续生效。`}
+        cancelLabel="取消"
+        confirmLabel="批准并启用"
+        danger
+        onCancel={() => {
+          setConfirmFullAccess(false)
+          textareaRef.current?.focus({ preventScroll: true })
+        }}
+        onConfirm={() => {
+          onPermissionChange('full-access', true)
+          setConfirmFullAccess(false)
+          textareaRef.current?.focus({ preventScroll: true })
+        }}
+      />
     </div>
   )
 }
