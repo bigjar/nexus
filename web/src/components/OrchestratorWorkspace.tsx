@@ -2,20 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowUp,
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
+  Folder,
   GitBranch,
   GitMerge,
   GitPullRequestDraft,
-  Menu,
+  History,
   MessageSquarePlus,
   Play,
   Plus,
   RefreshCw,
   Send,
   ShieldAlert,
+  SlidersHorizontal,
   Square,
   Trash2,
   Trophy,
@@ -36,12 +38,24 @@ type RunStatus =
   | 'needs_attention'
   | 'cancelled'
 
-type StageView = 'stream' | 'diff' | 'overview' | 'merge'
+type StageView = 'stream' | 'overview' | 'diff' | 'merge'
+type ComposerPopover = null | 'author' | 'reviewer' | 'compete' | 'guardrails' | 'project' | 'steerModel'
 
 interface EngineTarget {
   model?: string | null
   reasoning_effort?: string | null
-  label?: string | null
+  engine?: string | null
+}
+
+interface OrchestrationPolicy {
+  max_concurrency: number
+  max_review_rounds: number
+  require_plan_approval: boolean
+  require_merge_approval: boolean
+  default_author: EngineTarget
+  default_reviewer?: EngineTarget | null
+  competitors: EngineTarget[]
+  acceptance_commands: string[]
 }
 
 interface DiffStats {
@@ -50,33 +64,18 @@ interface DiffStats {
   deletions: number
 }
 
+interface UsageTotals {
+  input_tokens: number
+  output_tokens: number
+  total_tokens: number
+}
+
 interface CheckResult {
   command: string
   passed: boolean
   exit_code: number
-  output_tail: string
+  output: string
   duration_ms: number
-}
-
-interface IntegrationConflict {
-  task_id: string
-  task_title: string
-  message: string
-  files: string[]
-}
-
-interface IntegrationSummary {
-  worktree_key: string
-  base_sha: string
-  head_sha: string
-  digest: string
-  diff_stats: DiffStats
-  integrated_tasks: string[]
-  conflicts: IntegrationConflict[]
-  checks: CheckResult[]
-  merged_branch?: string | null
-  applied_to_workspace: boolean
-  updated_at: string
 }
 
 interface PathOverlapWarning {
@@ -86,28 +85,38 @@ interface PathOverlapWarning {
   pattern_b: string
 }
 
+interface IntegrationConflict {
+  task_id: string
+  task_title: string
+  files: string[]
+  message: string
+}
+
+interface IntegrationState {
+  worktree_key: string
+  base_sha: string
+  head_sha?: string | null
+  digest: string
+  integrated_tasks: string[]
+  conflicts: IntegrationConflict[]
+  diff_stats: DiffStats
+  checks: CheckResult[]
+  merged_branch?: string | null
+  applied_to_workspace: boolean
+  updated_at: string
+}
+
 interface OrchestrationRun {
   id: string
   project_id: string
-  workspace_source: string
   title: string
   goal: string
   mode: OrchestrationMode
   status: RunStatus
   base_sha: string
-  policy: {
-    max_concurrency: number
-    max_review_rounds: number
-    task_timeout_secs: number
-    require_plan_approval: boolean
-    require_merge_approval: boolean
-    default_author: EngineTarget
-    default_reviewer?: EngineTarget | null
-    competitors: EngineTarget[]
-    acceptance_commands: string[]
-  }
+  policy: OrchestrationPolicy
   path_overlaps: PathOverlapWarning[]
-  integration?: IntegrationSummary | null
+  integration?: IntegrationState | null
   error?: string | null
   created_at: string
   updated_at: string
@@ -119,18 +128,16 @@ interface OrchestrationTask {
   key: string
   title: string
   spec: string
-  kind: string
   depends_on: string[]
   owned_paths: string[]
   acceptance_commands: string[]
+  assigned_author?: EngineTarget | null
+  assigned_reviewer?: EngineTarget | null
   status: string
+  worktree_key?: string | null
+  accepted_dispatch_id?: string | null
   review_round: number
   max_review_rounds: number
-  active_dispatch_id?: string | null
-  accepted_dispatch_id?: string | null
-  worktree_key?: string | null
-  assigned_author: EngineTarget
-  assigned_reviewer?: EngineTarget | null
   error?: string | null
 }
 
@@ -138,31 +145,27 @@ interface OrchestrationDispatch {
   id: string
   run_id: string
   task_id: string
-  role: 'planner' | 'author' | 'reviewer' | 'conflict_resolver'
+  role: 'planner' | 'author' | 'reviewer'
   attempt: number
   engine: string
   model: string
-  reasoning_effort?: string | null
-  permission_mode: string
-  workbench_thread_id: string
+  workbench_thread_id?: string | null
   workbench_run_id?: string | null
-  worktree_key: string
+  worktree_key?: string | null
   status: string
-  diff_digest?: string | null
-  diff_stats: DiffStats
-  usage: { input_tokens: number; output_tokens: number; total_tokens: number }
-  checks: CheckResult[]
   summary?: string | null
   error?: string | null
-  started_at: string
+  diff_stats: DiffStats
+  checks: CheckResult[]
+  usage: UsageTotals
+  started_at?: string | null
   finished_at?: string | null
 }
 
 interface ReviewFinding {
+  severity: 'blocker' | 'major' | 'minor' | 'nit'
   path: string
   line?: number | null
-  severity: string
-  category: string
   comment: string
   suggestion?: string | null
 }
@@ -171,8 +174,7 @@ interface ReviewArtifact {
   id: string
   run_id: string
   task_id: string
-  target_dispatch_id: string
-  reviewer_dispatch_id: string
+  dispatch_id: string
   round: number
   verdict: 'approved' | 'needs_revision' | 'blocked'
   summary: string
@@ -186,8 +188,7 @@ interface DiffAnnotation {
   task_id: string
   dispatch_id: string
   path: string
-  line: number
-  hunk_id?: string | null
+  line?: number | null
   body: string
   resolved: boolean
   created_at: string
@@ -195,26 +196,29 @@ interface DiffAnnotation {
 
 interface PendingApprovalItem {
   interaction_id: string
+  task_id: string
+  task_title: string
+  dispatch_id: string
+  engine: string
+  model: string
   kind: string
   payload: {
     approval_id?: string
     tool?: string
     summary?: string
-    risk?: string
   }
-  workbench_run_id: string
-  dispatch_id: string
-  task_id: string
-  task_title: string
-  engine: string
-  model: string
 }
 
 interface RunListItem {
   run: OrchestrationRun
-  task_counts: { total: number; accepted: number; running: number; failed: number }
+  task_counts: {
+    total: number
+    accepted: number
+    running: number
+    failed: number
+  }
   pending_approvals: number
-  usage: { total_tokens: number; by_engine: Record<string, number> }
+  usage: UsageTotals
 }
 
 interface RunDetail {
@@ -224,7 +228,7 @@ interface RunDetail {
   reviews: ReviewArtifact[]
   annotations: DiffAnnotation[]
   pending_approvals: PendingApprovalItem[]
-  usage: { total_tokens: number; by_engine: Record<string, number> }
+  usage: UsageTotals
 }
 
 interface PlanDraftItem {
@@ -239,10 +243,28 @@ interface PlanDraftItem {
 }
 
 interface ParsedDiffLine {
+  kind: 'file' | 'hunk' | 'add' | 'del' | 'ctx'
   file: string
   lineNo: number | null
-  kind: 'file' | 'hunk' | 'add' | 'del' | 'ctx'
   text: string
+}
+
+const MODE_COPY: Record<
+  'write_review' | 'dag_parallel' | 'compete',
+  { label: string; hint: string }
+> = {
+  write_review: {
+    label: '双引擎写审',
+    hint: '主写独立改代码，盲审干净上下文审查并自动打回修订',
+  },
+  dag_parallel: {
+    label: '并行拆单',
+    hint: '先拆子任务并确认路径隔离，多 Worktree 同步推进',
+  },
+  compete: {
+    label: '多模型竞跑',
+    hint: '同题派给多个模型各自实现，跑同一测试后择优合入',
+  },
 }
 
 function parseUnifiedDiff(raw: string): ParsedDiffLine[] {
@@ -253,19 +275,30 @@ function parseUnifiedDiff(raw: string): ParsedDiffLine[] {
     if (line.startsWith('diff --git ')) {
       const m = line.match(/ b\/(.+)$/)
       currentFile = m ? m[1] : line
-      out.push({ file: currentFile, lineNo: null, kind: 'file', text: currentFile })
-    } else if (line.startsWith('@@ ')) {
-      const m = line.match(/\+(\d+)/)
-      newLine = m ? Number(m[1]) : 1
-      out.push({ file: currentFile, lineNo: null, kind: 'hunk', text: line })
-    } else if (line.startsWith('+++ ') || line.startsWith('--- ') || line.startsWith('index ')) {
+      out.push({ kind: 'file', file: currentFile, lineNo: null, text: currentFile })
       continue
-    } else if (line.startsWith('+')) {
-      out.push({ file: currentFile, lineNo: newLine++, kind: 'add', text: line })
+    }
+    if (line.startsWith('+++ b/')) {
+      currentFile = line.slice(6)
+      continue
+    }
+    if (line.startsWith('--- ') || line.startsWith('index ') || line.startsWith('new file') || line.startsWith('deleted file')) {
+      continue
+    }
+    if (line.startsWith('@@')) {
+      const m = line.match(/\+(\d+)/)
+      newLine = m ? parseInt(m[1], 10) - 1 : 0
+      out.push({ kind: 'hunk', file: currentFile, lineNo: null, text: line })
+      continue
+    }
+    if (line.startsWith('+')) {
+      newLine += 1
+      out.push({ kind: 'add', file: currentFile, lineNo: newLine, text: line })
     } else if (line.startsWith('-')) {
-      out.push({ file: currentFile, lineNo: null, kind: 'del', text: line })
-    } else if (currentFile) {
-      out.push({ file: currentFile, lineNo: newLine++, kind: 'ctx', text: line })
+      out.push({ kind: 'del', file: currentFile, lineNo: null, text: line })
+    } else if (line.length > 0) {
+      newLine += 1
+      out.push({ kind: 'ctx', file: currentFile, lineNo: newLine, text: line })
     }
   }
   return out
@@ -280,7 +313,7 @@ function modeLabel(mode: OrchestrationMode): string {
     case 'compete':
       return '多模型竞跑'
     case 'coordinator':
-      return '主控编排'
+      return '协调器'
   }
 }
 
@@ -288,13 +321,13 @@ function statusPillClass(status: string): string {
   if (['running', 'planning', 'integrating', 'in_review', 'reworking'].includes(status)) {
     return 'orch-pill orch-pill--running'
   }
-  if (['completed', 'accepted', 'ready_to_merge', 'approved'].includes(status)) {
+  if (['completed', 'accepted', 'approved', 'ready_to_merge'].includes(status)) {
     return 'orch-pill orch-pill--ok'
   }
   if (['awaiting_plan_approval', 'needs_attention', 'needs_revision'].includes(status)) {
     return 'orch-pill orch-pill--warn'
   }
-  if (['failed', 'cancelled', 'blocked', 'interrupted'].includes(status)) {
+  if (['failed', 'cancelled', 'interrupted', 'blocked'].includes(status)) {
     return 'orch-pill orch-pill--err'
   }
   return 'orch-pill'
@@ -340,14 +373,14 @@ function statusLabel(status: string): string {
   return map[status] || status
 }
 
-function engineBadge(engine: string): { label: string; short: string; cls: string } {
-  if (engine === 'antigravity_acp') {
-    return { label: 'Antigravity ACP', short: 'ACP', cls: 'orch-pill orch-pill--acp' }
+function engineBadge(engine: string): { label: string; short: string; cls: string; dot: string } {
+  if (engine === 'antigravity_acp' || engine === 'ACP') {
+    return { label: 'Antigravity ACP', short: 'ACP', cls: 'orch-pill orch-pill--acp', dot: 'orch-engine-dot orch-engine-dot--acp' }
   }
-  if (engine === 'codex_native') {
-    return { label: 'Codex 原生', short: 'Codex', cls: 'orch-pill orch-pill--codex' }
+  if (engine === 'codex_native' || engine === 'Codex') {
+    return { label: 'Codex 原生', short: 'Codex', cls: 'orch-pill orch-pill--codex', dot: 'orch-engine-dot orch-engine-dot--codex' }
   }
-  return { label: 'Codex API', short: 'Codex', cls: 'orch-pill orch-pill--codex' }
+  return { label: 'Native', short: 'Native', cls: 'orch-pill orch-pill--native', dot: 'orch-engine-dot' }
 }
 
 function formatClock(iso?: string | null): string {
@@ -357,39 +390,17 @@ function formatClock(iso?: string | null): string {
   return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function summarizeWorkerActivity(
-  task: OrchestrationTask,
-  dispatches: OrchestrationDispatch[],
-  reviews: ReviewArtifact[],
-): string {
-  if (task.error) return task.error
-  const latestRev = [...reviews].reverse().find((r) => r.task_id === task.id)
-  const latestDisp = [...dispatches]
-    .reverse()
-    .find((d) => d.task_id === task.id && d.role === 'author')
-  if (task.status === 'in_review') {
-    return `第 ${Math.max(1, task.review_round)} 轮只读盲审进行中…`
-  }
-  if (latestRev && latestRev.verdict !== 'approved' && task.status !== 'accepted') {
-    return `盲审发现 ${latestRev.findings.length || 1} 处待修订`
-  }
-  if (latestDisp) {
-    if (latestDisp.status === 'running') {
-      return latestDisp.summary || `正在独立 Worktree 编写改动…`
-    }
-    if (latestDisp.diff_stats.files > 0) {
-      return `+${latestDisp.diff_stats.additions}/-${latestDisp.diff_stats.deletions} · ${latestDisp.diff_stats.files} 文件`
-    }
-    if (latestDisp.summary) return latestDisp.summary
-  }
-  return statusLabel(task.status)
+function shortModelDisplay(value: string): string {
+  if (!value) return '默认模型'
+  const idx = value.lastIndexOf('/')
+  return idx >= 0 ? value.slice(idx + 1) : value
 }
 
 function layoutDag(tasks: OrchestrationTask[]) {
   const nodeW = 248
-  const nodeH = 128
-  const colGap = 58
-  const rowGap = 24
+  const nodeH = 122
+  const colGap = 56
+  const rowGap = 22
   const padX = 20
   const padY = 20
 
@@ -420,7 +431,7 @@ function layoutDag(tasks: OrchestrationTask[]) {
 
   const maxCol = Math.max(0, ...columns.keys())
   const maxRows = Math.max(1, ...Array.from(columns.values()).map((c) => c.length))
-  const totalHeight = Math.max(220, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap)
+  const totalHeight = Math.max(210, padY * 2 + maxRows * nodeH + (maxRows - 1) * rowGap)
   const totalWidth = Math.max(620, padX * 2 + (maxCol + 1) * nodeW + maxCol * colGap)
 
   const positions = new Map<string, { x: number; y: number }>()
@@ -442,6 +453,8 @@ function layoutDag(tasks: OrchestrationTask[]) {
 export interface OrchestratorWorkspaceProps {
   projectId: string
   projectName: string
+  projects?: Array<{ id: string; name: string }>
+  onSelectProject?: (projectId: string) => void
   modelInfo: ModelInfo
   onBackToChat: () => void
 }
@@ -449,15 +462,17 @@ export interface OrchestratorWorkspaceProps {
 export function OrchestratorWorkspace({
   projectId,
   projectName,
+  projects = [],
+  onSelectProject,
   modelInfo,
-  onBackToChat,
 }: OrchestratorWorkspaceProps) {
   const [runs, setRuns] = useState<RunListItem[]>([])
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const [composeMode, setComposeMode] = useState(false)
   const [stageView, setStageView] = useState<StageView>('stream')
-  const [mobileRailOpen, setMobileRailOpen] = useState(false)
+  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
+  const [openPopover, setOpenPopover] = useState<ComposerPopover>(null)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [selectedDispatchId, setSelectedDispatchId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -465,12 +480,11 @@ export function OrchestratorWorkspace({
   const [notice, setNotice] = useState('')
 
   // Inline Composer state
-  const [createMode, setCreateMode] = useState<OrchestrationMode>('write_review')
+  const [createMode, setCreateMode] = useState<'write_review' | 'dag_parallel' | 'compete'>('write_review')
   const [createGoal, setCreateGoal] = useState('')
   const [authorModel, setAuthorModel] = useState('')
   const [reviewerModel, setReviewerModel] = useState('')
   const [competeModels, setCompeteModels] = useState<string[]>([])
-  const [advOpen, setAdvOpen] = useState(false)
   const [maxConcurrency, setMaxConcurrency] = useState(3)
   const [maxReviewRounds, setMaxReviewRounds] = useState(2)
   const [acceptanceInput, setAcceptanceInput] = useState('')
@@ -497,9 +511,10 @@ export function OrchestratorWorkspace({
   const [mergeConfirmOpen, setMergeConfirmOpen] = useState(false)
 
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
+  const studioRef = useRef<HTMLDivElement | null>(null)
 
   const availableModels = useMemo(() => {
-    const list: Array<{ value: string; label: string; engineTag: string }> = []
+    const list: Array<{ value: string; label: string; short: string; engineTag: string }> = []
     if (modelInfo.providers && modelInfo.providers.length > 0) {
       const seen = new Set<string>()
       for (const p of modelInfo.providers) {
@@ -512,17 +527,24 @@ export function OrchestratorWorkspace({
         for (const m of p.models) {
           const val = seen.has(m.model) ? `${p.id}::${m.model}` : m.model
           seen.add(m.model)
-          list.push({ value: val, label: `${m.model} · ${tag}`, engineTag: tag })
+          const short = shortModelDisplay(m.model)
+          list.push({ value: val, label: `${short} · ${tag}`, short, engineTag: tag })
         }
       }
     } else if (modelInfo.model) {
-      list.push({ value: modelInfo.model, label: modelInfo.model, engineTag: modelInfo.provider })
+      const short = shortModelDisplay(modelInfo.model)
+      list.push({
+        value: modelInfo.model,
+        label: modelInfo.model,
+        short,
+        engineTag: modelInfo.provider || 'Native',
+      })
     }
     return list
   }, [modelInfo])
 
   useEffect(() => {
-    if (!authorModel && availableModels[0]) {
+    if (!authorModel && availableModels.length > 0) {
       setAuthorModel(availableModels[0].value)
     }
     if (!reviewerModel && availableModels.length > 1) {
@@ -538,6 +560,16 @@ export function OrchestratorWorkspace({
     }
   }, [availableModels, authorModel, reviewerModel, competeModels.length])
 
+  // Reset run selection cleanly when user switches project
+  useEffect(() => {
+    setSelectedRunId(null)
+    setDetail(null)
+    setComposeMode(false)
+    setOpenPopover(null)
+    setError('')
+    setNotice('')
+  }, [projectId])
+
   const loadRuns = useCallback(async () => {
     try {
       const res = await fetch(
@@ -546,10 +578,10 @@ export function OrchestratorWorkspace({
       )
       if (!res.ok) return
       const data = await res.json()
-      const items = (data.runs || []) as RunListItem[]
+      const items: RunListItem[] = data.runs || []
       setRuns(items)
       setSelectedRunId((prev) => {
-        if (prev && items.some((i) => i.run.id === prev)) return prev
+        if (prev && items.some((r) => r.run.id === prev)) return prev
         return items[0]?.run.id || null
       })
     } catch {
@@ -561,42 +593,64 @@ export function OrchestratorWorkspace({
     void loadRuns()
   }, [loadRuns])
 
+  // Fetch active run detail & subscribe to SSE live updates
   useEffect(() => {
     if (!selectedRunId) {
       setDetail(null)
       return
     }
     const controller = new AbortController()
-    const runStream = async () => {
+    const loadDetail = async () => {
       try {
-        const res = await fetch(
-          `/api/orchestrations/${encodeURIComponent(selectedRunId)}/stream`,
-          { signal: controller.signal, cache: 'no-store' },
-        )
+        const res = await fetch(`/api/orchestrations/${encodeURIComponent(selectedRunId)}`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        })
+        if (!res.ok) return
+        const data: RunDetail = await res.json()
+        setDetail(data)
+      } catch {
+        // ignore abort
+      }
+    }
+    void loadDetail()
+
+    let buffer = ''
+    void fetch(`/api/orchestrations/${encodeURIComponent(selectedRunId)}/events`, {
+      signal: controller.signal,
+      headers: { Accept: 'text/event-stream' },
+    })
+      .then(async (res) => {
         if (!res.ok || !res.body) return
         const reader = res.body.getReader()
         const decoder = new TextDecoder()
-        let buf = ''
-        while (!controller.signal.aborted) {
-          const { value, done } = await reader.read()
+        while (true) {
+          const { done, value } = await reader.read()
           if (done) break
-          buf += decoder.decode(value, { stream: true })
-          const lines = buf.split('\n')
-          buf = lines.pop() || ''
-          for (const line of lines) {
-            if (!line.trim()) continue
-            const msg = JSON.parse(line)
-            if (msg.kind === 'snapshot' && msg.detail) {
-              setDetail(msg.detail as RunDetail)
-              void loadRuns()
+          buffer += decoder.decode(value, { stream: true })
+          const parts = buffer.split('\n\n')
+          buffer = parts.pop() || ''
+          for (const frame of parts) {
+            const dataLine = frame
+              .split('\n')
+              .find((l) => l.startsWith('data:'))
+              ?.slice(5)
+              .trim()
+            if (!dataLine) continue
+            try {
+              const evt = JSON.parse(dataLine)
+              if (evt.snapshot) {
+                setDetail(evt.snapshot as RunDetail)
+                void loadRuns()
+              }
+            } catch {
+              // ignore malformed SSE chunk
             }
           }
         }
-      } catch {
-        // Stream aborted
-      }
-    }
-    void runStream()
+      })
+      .catch(() => {})
+
     return () => controller.abort()
   }, [selectedRunId, loadRuns])
 
@@ -721,29 +775,35 @@ export function OrchestratorWorkspace({
     }
   }, [stageView, detail?.run.id, detail?.run.integration?.digest, composeMode])
 
-  // Global Esc handler for overlays & inline editors
+  // Dismiss popovers on outside click + global Esc handler
   useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (!openPopover) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('.orch-popover') || target?.closest('[data-orch-pop-trigger]')) return
+      setOpenPopover(null)
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (mergeConfirmOpen) {
-        setMergeConfirmOpen(false)
-      } else if (annotatingLine) {
-        setAnnotatingLine(null)
-      } else if (mobileRailOpen) {
-        setMobileRailOpen(false)
-      } else if (advOpen) {
-        setAdvOpen(false)
-      }
+      if (mergeConfirmOpen) setMergeConfirmOpen(false)
+      else if (historyDrawerOpen) setHistoryDrawerOpen(false)
+      else if (openPopover) setOpenPopover(null)
+      else if (annotatingLine) setAnnotatingLine(null)
     }
+    document.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [mergeConfirmOpen, annotatingLine, mobileRailOpen, advOpen])
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [mergeConfirmOpen, historyDrawerOpen, openPopover, annotatingLine])
 
   const submitCreate = async () => {
     if (!createGoal.trim() || busy) return
     setBusy(true)
     setError('')
     setNotice('')
+    setOpenPopover(null)
     try {
       const acceptance_commands = acceptanceInput
         .split('\n')
@@ -876,6 +936,7 @@ export function OrchestratorWorkspace({
       if (!res.ok) throw new Error(data.detail || '派发修订失败')
       setDetail(data as RunDetail)
       setRedispatchNote('')
+      setOpenPopover(null)
       setStageView('stream')
       setNotice('已向当前 Worker 派发定向修订')
     } catch (caught) {
@@ -1023,499 +1084,543 @@ export function OrchestratorWorkspace({
   const dagLayout = useMemo(() => layoutDag(detail?.tasks || []), [detail?.tasks])
 
   const showingComposer = composeMode || !detail
+  const activeAuthorInfo = availableModels.find((m) => m.value === authorModel)
+  const activeReviewerInfo = availableModels.find((m) => m.value === reviewerModel)
 
   const openComposer = () => {
     setComposeMode(true)
-    setMobileRailOpen(false)
+    setHistoryDrawerOpen(false)
+    setOpenPopover(null)
     setError('')
     setTimeout(() => composerRef.current?.focus(), 0)
   }
 
   return (
-    <div className="orch-shell">
-      {mobileRailOpen ? (
-        <div className="orch-drawer-backdrop" onClick={() => setMobileRailOpen(false)} />
-      ) : null}
-
-      {/* Left Fleet Tree Rail (Run -> Nested Workers) */}
-      <aside
-        className={`orch-rail${mobileRailOpen ? ' open' : ''}`}
-        aria-label="多 Agent 编排与子 Worker 树"
-      >
-        <div className="orch-rail-head">
-          <div className="orch-rail-title">
-            <span className="orch-dot orch-dot--accent" />
-            <span className="orch-truncate">多 Agent 编排</span>
-          </div>
-          <button type="button" className="orch-btn orch-btn--sm" onClick={openComposer}>
-            <Plus size={13} />
-            新建
+    <div className="orch-studio" ref={studioRef}>
+      {/* Unified Single-Row Topbar (Zero Double Sidebar / Zero Duplicate Titlebar) */}
+      <header className="orch-topbar">
+        <div className="orch-topbar-left">
+          <button
+            type="button"
+            className="orch-switcher-pill"
+            title="打开编排历史记录"
+            onClick={() => setHistoryDrawerOpen(true)}
+          >
+            {showingComposer ? (
+              <History size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+            ) : (
+              <span className={statusDotClass(detail.run.status)} />
+            )}
+            <span className="orch-truncate">
+              {showingComposer ? `编排记录 (${runs.length})` : detail.run.title}
+            </span>
+            <ChevronDown size={13} style={{ color: 'var(--muted)', flexShrink: 0 }} />
           </button>
+
+          {!showingComposer ? (
+            <span className="orch-pill orch-tabular">
+              {detail.usage.total_tokens.toLocaleString()} tok ·{' '}
+              {detail.tasks.filter((t) => t.status === 'accepted').length}/{detail.tasks.length}
+            </span>
+          ) : null}
         </div>
 
-        <div className="orch-fleet-scroll">
-          {runs.length === 0 ? (
-            <div className="orch-fleet-empty">
-              暂无编排记录。直接在右侧输入框描述目标即可在独立 Worktree 启动协作。
+        {!showingComposer ? (
+          <div className="orch-topbar-center">
+            <div className="orch-seg" role="tablist" aria-label="工作台视图">
+              {(
+                [
+                  ['stream', '实时流', taskDispatches.length + taskReviews.length],
+                  ['overview', '拓扑与总览', detail.tasks.length],
+                  ['diff', '代码 Diff', unresolvedTaskAnnotations.length],
+                  ['merge', '合入预演', 0],
+                ] as const
+              ).map(([id, label, count]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={stageView === id}
+                  className="orch-seg-btn"
+                  onClick={() => setStageView(id)}
+                >
+                  <span>{label}</span>
+                  {count > 0 ? <span className="orch-seg-count orch-tabular">{count}</span> : null}
+                </button>
+              ))}
             </div>
-          ) : (
-            runs.map((item) => {
-              const isSelectedRun = !showingComposer && selectedRunId === item.run.id
-              const isRunOverviewActive = isSelectedRun && (stageView === 'overview' || stageView === 'merge')
-              const workers = isSelectedRun && detail ? detail.tasks : []
-              return (
-                <div key={item.run.id} className="orch-fleet-group">
-                  <button
-                    type="button"
-                    className={`orch-run-item${isRunOverviewActive ? ' active' : ''}`}
-                    title={item.run.title}
-                    onClick={() => {
-                      setSelectedRunId(item.run.id)
-                      setComposeMode(false)
-                      setStageView('overview')
-                      setMobileRailOpen(false)
-                      setError('')
-                      setNotice('')
-                    }}
-                  >
-                    <span className={statusDotClass(item.run.status)} />
-                    <div className="orch-run-item-body">
-                      <div className="orch-run-title orch-truncate">{item.run.title}</div>
-                      <div className="orch-row-meta orch-tabular" style={{ justifyContent: 'space-between' }}>
-                        <span>
-                          {modeLabel(item.run.mode)} · {item.task_counts.accepted}/{item.task_counts.total}
-                        </span>
-                        {item.pending_approvals > 0 ? (
-                          <span className="orch-pill orch-pill--warn orch-pill--xs">
-                            待审 {item.pending_approvals}
-                          </span>
-                        ) : (
-                          <span>{item.usage.total_tokens.toLocaleString()} tok</span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
+          </div>
+        ) : null}
 
-                  {workers.length > 0 ? (
-                    <div className="orch-fleet-workers">
-                      {workers.map((task) => {
-                        const latestAuthor = [...(detail?.dispatches || [])]
-                          .reverse()
-                          .find((d) => d.task_id === task.id && d.role === 'author')
-                        const eb = latestAuthor ? engineBadge(latestAuthor.engine) : null
-                        const isWorkerActive =
-                          isSelectedRun &&
-                          selectedTaskId === task.id &&
-                          (stageView === 'stream' || stageView === 'diff')
-                        return (
-                          <button
-                            key={task.id}
-                            type="button"
-                            className={`orch-worker-row${isWorkerActive ? ' active' : ''}`}
-                            title={task.title}
-                            onClick={() => {
-                              setSelectedTaskId(task.id)
-                              setComposeMode(false)
-                              if (stageView === 'overview' || stageView === 'merge') {
-                                setStageView('stream')
-                              }
-                              setMobileRailOpen(false)
-                            }}
-                          >
-                            <span className={statusDotClass(task.status)} />
-                            <div className="orch-run-item-body">
-                              <div className="orch-worker-title-row">
-                                <span className="orch-worker-name orch-truncate">{task.title}</span>
-                                {eb ? (
-                                  <span className={`${eb.cls} orch-pill--xs`}>{eb.short}</span>
-                                ) : null}
-                              </div>
-                              <div className="orch-worker-activity orch-truncate">
-                                {summarizeWorkerActivity(
-                                  task,
-                                  detail?.dispatches || [],
-                                  detail?.reviews || [],
-                                )}
-                              </div>
-                            </div>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-              )
-            })
-          )}
-        </div>
-
-        <div className="orch-rail-foot">
-          <span className="orch-truncate" title={projectName}>
-            {projectName}
-          </span>
-          <span className="orch-tabular">Codex · ACP</span>
-        </div>
-      </aside>
-
-      {/* Main Stage (Inline Composer OR Full-Width Worker Workspace) */}
-      <main className="orch-main">
-        {showingComposer ? (
-          <>
-            <header className="orch-main-head">
-              <div className="orch-main-title">
+        <div className="orch-topbar-right">
+          {showingComposer ? (
+            <>
+              {detail ? (
                 <button
                   type="button"
-                  className="orch-btn orch-btn--ghost orch-mobile-menu-btn"
-                  aria-label="展开任务树"
-                  onClick={() => setMobileRailOpen(true)}
+                  className="orch-btn orch-btn--sm"
+                  onClick={() => setComposeMode(false)}
                 >
-                  <Menu size={16} />
+                  返回当前运行
                 </button>
-                <h3 className="orch-truncate">
-                  {detail ? '新建多 Agent 编排' : `多 Agent 编排工作台（${projectName}）`}
-                </h3>
-              </div>
-              <div className="orch-main-actions">
-                {detail ? (
-                  <button
-                    type="button"
-                    className="orch-btn orch-btn--ghost"
-                    onClick={() => setComposeMode(false)}
-                  >
-                    返回当前运行
-                  </button>
-                ) : null}
-                <button type="button" className="orch-btn orch-btn--ghost" onClick={onBackToChat}>
-                  返回对话
+              ) : null}
+              <div className="orch-project-wrap">
+                <button
+                  type="button"
+                  className="orch-btn orch-btn--sm"
+                  data-orch-pop-trigger
+                  disabled={projects.length <= 1 || !onSelectProject}
+                  title={`当前编排项目：${projectName}`}
+                  onClick={() => setOpenPopover((p) => (p === 'project' ? null : 'project'))}
+                >
+                  <Folder size={13} />
+                  <span className="orch-truncate" style={{ maxWidth: 140 }}>
+                    {projectName}
+                  </span>
+                  {projects.length > 1 && onSelectProject ? <ChevronDown size={12} /> : null}
                 </button>
-              </div>
-            </header>
-
-            <div className="orch-main-body">
-              <div className="orch-composer-stage">
-                <div className="orch-composer-hero">
-                  <h2>把复杂任务交给独立 Worktree 中的多 Agent 协作</h2>
-                  <p>所有修改都在隔离沙箱中完成并预演合并；在你点击确认前，主工作区保持零写入。</p>
-                </div>
-
-                {error ? (
-                  <div className="orch-callout orch-callout--err" style={{ margin: 0 }}>
-                    {error}
+                {openPopover === 'project' && projects.length > 1 && onSelectProject ? (
+                  <div className="orch-popover orch-popover--below" role="dialog" aria-label="切换项目">
+                    <div className="orch-popover-head">切换编排项目</div>
+                    {projects.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="orch-popover-item"
+                        aria-selected={p.id === projectId}
+                        onClick={() => {
+                          onSelectProject(p.id)
+                          setOpenPopover(null)
+                        }}
+                      >
+                        <span className="orch-truncate">{p.name}</span>
+                        {p.id === projectId ? <Check size={13} /> : null}
+                      </button>
+                    ))}
                   </div>
                 ) : null}
+              </div>
+            </>
+          ) : (
+            <>
+              <button type="button" className="orch-btn orch-btn--sm" onClick={openComposer}>
+                <Plus size={13} />
+                新建
+              </button>
+              {['running', 'planning', 'integrating'].includes(detail.run.status) ? (
+                <button
+                  type="button"
+                  className="orch-btn orch-btn--danger orch-btn--sm"
+                  disabled={busy}
+                  onClick={() => void cancelCurrentRun()}
+                >
+                  <Square size={10} />
+                  中止
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="orch-btn orch-btn--primary orch-btn--sm"
+                disabled={busy}
+                onClick={() => void triggerIntegrate()}
+              >
+                <GitMerge size={13} />
+                合入预演
+              </button>
+            </>
+          )}
+        </div>
+      </header>
 
-                <div className="orch-mode-grid" role="radiogroup" aria-label="选择协作模式">
-                  {(
-                    [
-                      {
-                        id: 'write_review',
-                        title: '双引擎写审',
-                        desc: 'A 独立写代码，B 干净上下文只读盲审并自动打回修订',
-                      },
-                      {
-                        id: 'dag_parallel',
-                        title: '并行拆单',
-                        desc: '先拆子任务并确认路径隔离，多 Worktree 同时推进',
-                      },
-                      {
-                        id: 'compete',
-                        title: '多模型竞跑',
-                        desc: '同题派给多个模型各自实现，跑同一测试后择优合入',
-                      },
-                    ] as const
-                  ).map((m) => (
+      {/* ====================================================================
+          VIEW A: Serene Full-Canvas Composer (Empty / New Run)
+         ==================================================================== */}
+      {showingComposer ? (
+        <div className="orch-compose-canvas">
+          <div className="orch-compose-col">
+            <div className="orch-compose-hero">
+              <svg
+                className="orch-compose-emblem"
+                width="32"
+                height="32"
+                viewBox="0 0 32 32"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="8" cy="16" r="3.2" stroke="currentColor" strokeWidth="1.6" />
+                <circle cx="24" cy="9" r="3.2" stroke="currentColor" strokeWidth="1.6" />
+                <circle cx="24" cy="23" r="3.2" stroke="currentColor" strokeWidth="1.6" />
+                <path
+                  d="M11.2 14.8L20.8 10.2M11.2 17.2L20.8 21.8"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <h2>多 Agent 协作编排</h2>
+              <p>在独立 Git Worktree 沙箱中并行编写与异构盲审，确认合入前主工作区零写入。</p>
+            </div>
+
+            {error ? (
+              <div className="orch-callout orch-callout--err" style={{ width: '100%' }}>
+                {error}
+              </div>
+            ) : null}
+
+            <div className="orch-compose-card">
+              {/* Floating Popovers for Custom Engine / Compete / Guardrails Selection */}
+              {openPopover === 'author' || openPopover === 'reviewer' ? (
+                <div className="orch-popover" role="dialog" aria-label="选择引擎与模型">
+                  <div className="orch-popover-head">
+                    {openPopover === 'author' ? '选择主写引擎与模型' : '选择异构只读盲审模型'}
+                  </div>
+                  {openPopover === 'reviewer' ? (
                     <button
-                      key={m.id}
                       type="button"
-                      className={`orch-mode-card${createMode === m.id ? ' active' : ''}`}
-                      onClick={() => setCreateMode(m.id)}
+                      className="orch-popover-item"
+                      aria-selected={!reviewerModel}
+                      onClick={() => {
+                        setReviewerModel('')
+                        setOpenPopover(null)
+                      }}
                     >
-                      <strong>{m.title}</strong>
-                      <small>{m.desc}</small>
+                      <span>不开启盲审</span>
+                      {!reviewerModel ? <Check size={13} /> : null}
+                    </button>
+                  ) : null}
+                  {availableModels.map((m) => {
+                    const selected =
+                      openPopover === 'author' ? authorModel === m.value : reviewerModel === m.value
+                    const eb = engineBadge(m.engineTag)
+                    return (
+                      <button
+                        key={m.value}
+                        type="button"
+                        className="orch-popover-item"
+                        aria-selected={selected}
+                        onClick={() => {
+                          if (openPopover === 'author') setAuthorModel(m.value)
+                          else setReviewerModel(m.value)
+                          setOpenPopover(null)
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <span className={eb.dot} />
+                          <span className="orch-truncate">{m.short}</span>
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>{m.engineTag}</span>
+                          {selected ? <Check size={13} /> : null}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {openPopover === 'compete' ? (
+                <div className="orch-popover" role="dialog" aria-label="选择竞跑模型">
+                  <div className="orch-popover-head">选择参与多模型竞跑的候选模型（至少 2 个）</div>
+                  {availableModels.map((m) => {
+                    const checked = competeModels.includes(m.value)
+                    const eb = engineBadge(m.engineTag)
+                    return (
+                      <button
+                        key={m.value}
+                        type="button"
+                        className="orch-popover-item"
+                        aria-selected={checked}
+                        onClick={() =>
+                          setCompeteModels((prev) =>
+                            checked ? prev.filter((x) => x !== m.value) : [...prev, m.value],
+                          )
+                        }
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <span className={eb.dot} />
+                          <span className="orch-truncate">{m.short}</span>
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                          <span style={{ fontSize: 12, color: 'var(--muted)' }}>{m.engineTag}</span>
+                          {checked ? <Check size={13} /> : null}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              {openPopover === 'guardrails' ? (
+                <div className="orch-popover orch-popover--right" role="dialog" aria-label="隔离与验收护栏">
+                  <div className="orch-popover-head">隔离与验收护栏</div>
+                  {createMode === 'dag_parallel' ? (
+                    <label className="orch-popover-field">
+                      <span>最大并行 Worktree（1–6）</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={6}
+                        value={maxConcurrency}
+                        onChange={(e) => setMaxConcurrency(Number(e.target.value) || 3)}
+                      />
+                    </label>
+                  ) : null}
+                  {createMode !== 'compete' ? (
+                    <label className="orch-popover-field">
+                      <span>最大盲审打回轮次</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={5}
+                        value={maxReviewRounds}
+                        onChange={(e) => setMaxReviewRounds(Number(e.target.value) || 2)}
+                      />
+                    </label>
+                  ) : null}
+                  <label className="orch-popover-stack">
+                    <span>自动验收命令（可选，每行一条）</span>
+                    <textarea
+                      value={acceptanceInput}
+                      onChange={(e) => setAcceptanceInput(e.target.value)}
+                      placeholder="npm run build"
+                    />
+                  </label>
+                </div>
+              ) : null}
+
+              {/* Quiet Inline Mode Strip */}
+              <div className="orch-mode-strip">
+                <div className="orch-mode-pills" role="radiogroup" aria-label="协作模式">
+                  {(['write_review', 'dag_parallel', 'compete'] as const).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="radio"
+                      aria-checked={createMode === id}
+                      className="orch-mode-pill"
+                      onClick={() => {
+                        setCreateMode(id)
+                        setOpenPopover(null)
+                      }}
+                    >
+                      {MODE_COPY[id].label}
                     </button>
                   ))}
                 </div>
+                <span className="orch-mode-hint orch-truncate">{MODE_COPY[createMode].hint}</span>
+              </div>
 
-                <div className="orch-composer-box">
-                  <textarea
-                    ref={composerRef}
-                    className="orch-composer-textarea"
-                    value={createGoal}
-                    onChange={(e) => setCreateGoal(e.target.value)}
-                    onKeyDown={(e) => {
-                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                        e.preventDefault()
-                        void submitCreate()
-                      }
-                    }}
-                    placeholder="直接描述你要实现的功能、边界条件或验收标准…（Cmd/Ctrl + Enter 启动）"
-                  />
+              <textarea
+                ref={composerRef}
+                className="orch-compose-textarea"
+                value={createGoal}
+                onChange={(e) => setCreateGoal(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault()
+                    void submitCreate()
+                  }
+                }}
+                placeholder="描述你要实现的功能、边界条件或验收标准…（⌘Enter 启动）"
+              />
 
-                  <div className="orch-composer-toolbar">
-                    <div className="orch-composer-pickers">
-                      {createMode === 'compete' ? (
-                        availableModels.map((m) => {
-                          const checked = competeModels.includes(m.value)
-                          return (
-                            <button
-                              key={m.value}
-                              type="button"
-                              className={`orch-compete-chip${checked ? ' active' : ''}`}
-                              onClick={() =>
-                                setCompeteModels((prev) =>
-                                  checked
-                                    ? prev.filter((x) => x !== m.value)
-                                    : [...prev, m.value],
-                                )
-                              }
-                            >
-                              {checked ? <Check size={12} /> : <Plus size={12} />}
-                              {m.label}
-                            </button>
-                          )
-                        })
-                      ) : (
-                        <>
-                          <label className="orch-inline-select">
-                            <span>主写</span>
-                            <select
-                              value={authorModel}
-                              onChange={(e) => setAuthorModel(e.target.value)}
-                            >
-                              <option value="">默认模型</option>
-                              {availableModels.map((m) => (
-                                <option key={m.value} value={m.value}>
-                                  {m.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="orch-inline-select">
-                            <span>盲审</span>
-                            <select
-                              value={reviewerModel}
-                              onChange={(e) => setReviewerModel(e.target.value)}
-                            >
-                              <option value="">不开启盲审</option>
-                              {availableModels.map((m) => (
-                                <option key={m.value} value={m.value}>
-                                  {m.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </>
-                      )}
-                    </div>
-
-                    <div className="orch-main-actions">
+              <div className="orch-compose-toolbar">
+                <div className="orch-compose-left">
+                  {createMode === 'compete' ? (
+                    <button
+                      type="button"
+                      className="orch-engine-pill"
+                      data-orch-pop-trigger
+                      onClick={() => setOpenPopover((p) => (p === 'compete' ? null : 'compete'))}
+                    >
+                      <span className="orch-engine-role">竞跑模型</span>
+                      <span className="orch-truncate orch-tabular">
+                        已选 {competeModels.length} 个
+                      </span>
+                      <ChevronDown size={12} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+                    </button>
+                  ) : (
+                    <>
                       <button
                         type="button"
-                        className="orch-btn orch-btn--ghost orch-btn--sm"
-                        onClick={() => setAdvOpen((v) => !v)}
+                        className="orch-engine-pill"
+                        data-orch-pop-trigger
+                        title={activeAuthorInfo ? `${activeAuthorInfo.short} (${activeAuthorInfo.engineTag})` : '默认模型'}
+                        onClick={() => setOpenPopover((p) => (p === 'author' ? null : 'author'))}
                       >
-                        高级护栏
-                        {advOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        <span className="orch-engine-role">主写</span>
+                        <span className={engineBadge(activeAuthorInfo?.engineTag || 'Native').dot} />
+                        <span className="orch-truncate">
+                          {activeAuthorInfo?.short || shortModelDisplay(authorModel)}
+                        </span>
                       </button>
+
                       <button
                         type="button"
-                        className="orch-btn orch-btn--primary"
-                        disabled={busy || !createGoal.trim()}
-                        onClick={() => void submitCreate()}
+                        className="orch-engine-pill"
+                        data-orch-pop-trigger
+                        title={
+                          reviewerModel
+                            ? `${activeReviewerInfo?.short || reviewerModel} (${activeReviewerInfo?.engineTag || 'ACP'})`
+                            : '不开启盲审'
+                        }
+                        onClick={() => setOpenPopover((p) => (p === 'reviewer' ? null : 'reviewer'))}
                       >
-                        <Play size={12} />
-                        {createMode === 'dag_parallel' ? '生成拆单计划' : '开始编排'}
+                        <span className="orch-engine-role">盲审</span>
+                        {reviewerModel ? (
+                          <span className={engineBadge(activeReviewerInfo?.engineTag || 'ACP').dot} />
+                        ) : null}
+                        <span className="orch-truncate">
+                          {reviewerModel
+                            ? activeReviewerInfo?.short || shortModelDisplay(reviewerModel)
+                            : '已关闭'}
+                        </span>
                       </button>
-                    </div>
-                  </div>
+                    </>
+                  )}
                 </div>
 
-                {advOpen ? (
-                  <div className="orch-adv-panel">
-                    {createMode === 'dag_parallel' ? (
-                      <label className="orch-field">
-                        最大并行 Worktree 数（1–6）
-                        <input
-                          type="number"
-                          min={1}
-                          max={6}
-                          value={maxConcurrency}
-                          onChange={(e) => setMaxConcurrency(Number(e.target.value) || 3)}
-                        />
-                      </label>
-                    ) : null}
-                    {createMode !== 'compete' ? (
-                      <label className="orch-field">
-                        最大盲审打回轮次（防烧额度）
-                        <input
-                          type="number"
-                          min={0}
-                          max={5}
-                          value={maxReviewRounds}
-                          onChange={(e) => setMaxReviewRounds(Number(e.target.value) || 2)}
-                        />
-                      </label>
-                    ) : null}
-                    <label className="orch-field orch-field--full">
-                      自动验收命令（可选，每行一条）
-                      <textarea
-                        value={acceptanceInput}
-                        onChange={(e) => setAcceptanceInput(e.target.value)}
-                        placeholder="cargo test -p codex-workbench"
-                      />
-                    </label>
-                  </div>
-                ) : null}
-
-                <div className="orch-composer-hints">
-                  <div className="orch-quick-prompts">
-                    <span>试试示例：</span>
-                    <button
-                      type="button"
-                      className="orch-quick-chip"
-                      onClick={() => {
-                        setCreateGoal('补全关键边界单测并修复并发状态竞态，不要改动无关模块接口')
-                        composerRef.current?.focus()
-                      }}
-                    >
-                      补齐边界单测与并发修复
-                    </button>
-                    <button
-                      type="button"
-                      className="orch-quick-chip"
-                      onClick={() => {
-                        setCreateMode('dag_parallel')
-                        setCreateGoal('按后端接口、状态管理与前端交互拆分为互不重叠的子任务并行实现')
-                        composerRef.current?.focus()
-                      }}
-                    >
-                      前后端并行拆单实现
-                    </button>
-                  </div>
-                  <span>默认护栏：自动隔离 · 合入前人工确认</span>
+                <div className="orch-compose-right">
+                  <button
+                    type="button"
+                    className="orch-btn orch-btn--sm"
+                    data-orch-pop-trigger
+                    aria-pressed={openPopover === 'guardrails'}
+                    onClick={() => setOpenPopover((p) => (p === 'guardrails' ? null : 'guardrails'))}
+                  >
+                    <SlidersHorizontal size={12} />
+                    护栏
+                  </button>
+                  <button
+                    type="button"
+                    className="orch-launch-btn"
+                    disabled={busy || !createGoal.trim()}
+                    onClick={() => void submitCreate()}
+                  >
+                    <span>{createMode === 'dag_parallel' ? '生成拆单计划' : '开始编排'}</span>
+                    <ArrowUp size={13} />
+                  </button>
                 </div>
               </div>
             </div>
-          </>
-        ) : (
-          <>
-            {/* Active Workspace Header */}
-            <header className="orch-main-head">
-              <div className="orch-main-title">
-                <button
-                  type="button"
-                  className="orch-btn orch-btn--ghost orch-mobile-menu-btn"
-                  aria-label="展开任务树"
-                  onClick={() => setMobileRailOpen(true)}
-                >
-                  <Menu size={16} />
-                </button>
-                <h3
-                  className="orch-truncate"
-                  title={
-                    stageView === 'overview' || stageView === 'merge'
-                      ? detail.run.title
-                      : selectedTask?.title || detail.run.title
-                  }
-                >
-                  {stageView === 'overview' || stageView === 'merge'
-                    ? detail.run.title
-                    : selectedTask?.title || detail.run.title}
-                </h3>
-                <span
-                  className={statusPillClass(
-                    stageView === 'overview' || stageView === 'merge'
-                      ? detail.run.status
-                      : selectedTask?.status || detail.run.status,
-                  )}
-                >
-                  {statusLabel(
-                    stageView === 'overview' || stageView === 'merge'
-                      ? detail.run.status
-                      : selectedTask?.status || detail.run.status,
-                  )}
-                </span>
-              </div>
 
-              <div className="orch-main-actions">
-                <span className="orch-telemetry orch-tabular">
-                  <span>{detail.usage.total_tokens.toLocaleString()} tok</span>
-                </span>
-                {['running', 'planning', 'integrating'].includes(detail.run.status) ? (
-                  <button
-                    type="button"
-                    className="orch-btn orch-btn--danger orch-btn--sm"
-                    disabled={busy}
-                    onClick={() => void cancelCurrentRun()}
-                  >
-                    <Square size={11} />
-                    中止
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="orch-btn orch-btn--primary orch-btn--sm"
-                  disabled={busy}
-                  onClick={() => void triggerIntegrate()}
-                >
-                  <GitMerge size={13} />
-                  合入预演
-                </button>
-                <button
-                  type="button"
-                  className="orch-btn orch-btn--ghost orch-btn--sm"
-                  onClick={onBackToChat}
-                >
-                  返回对话
-                </button>
-              </div>
-            </header>
+            <div className="orch-suggestions">
+              <button
+                type="button"
+                className="orch-suggestion-chip"
+                onClick={() => {
+                  setCreateMode('write_review')
+                  setCreateGoal('补全关键边界单测并修复并发状态竞态，不要改动无关模块接口')
+                  composerRef.current?.focus()
+                }}
+              >
+                补齐边界单测与并发修复
+              </button>
+              <button
+                type="button"
+                className="orch-suggestion-chip"
+                onClick={() => {
+                  setCreateMode('dag_parallel')
+                  setCreateGoal('按后端接口、状态管理与前端交互拆分为互不重叠的子任务并行实现')
+                  composerRef.current?.focus()
+                }}
+              >
+                前后端并行拆单实现
+              </button>
+              <button
+                type="button"
+                className="orch-suggestion-chip"
+                onClick={() => {
+                  setCreateMode('compete')
+                  setCreateGoal('用多个模型分别重构核心缓存与调度路径，运行同一套验证后择优合入')
+                  composerRef.current?.focus()
+                }}
+              >
+                多模型竞跑择优
+              </button>
+            </div>
 
-            {/* Full-Width 4-View Switcher Subbar */}
-            <div className="orch-subbar">
-              <div className="orch-seg-tabs" role="tablist" aria-label="工作区视图">
-                {(
-                  [
-                    ['stream', '实时进展', taskDispatches.length + taskReviews.length],
-                    ['diff', '代码 Diff', unresolvedTaskAnnotations.length],
-                    ['overview', '编排总览', detail.tasks.length],
-                    ['merge', '合入预演', 0],
-                  ] as const
-                ).map(([id, label, count]) => (
+            {runs.length > 0 ? (
+              <div className="orch-recent-strip">
+                <div className="orch-recent-head">
+                  <span>近期编排（点击直接进入工作台）</span>
+                  <span className="orch-tabular">项目：{projectName}</span>
+                </div>
+                {runs.slice(0, 3).map((item) => (
                   <button
-                    key={id}
+                    key={item.run.id}
                     type="button"
-                    role="tab"
-                    aria-selected={stageView === id}
-                    className={`orch-seg-tab${stageView === id ? ' active' : ''}`}
-                    onClick={() => setStageView(id)}
+                    className="orch-recent-row"
+                    onClick={() => {
+                      setSelectedRunId(item.run.id)
+                      setComposeMode(false)
+                      setStageView('stream')
+                    }}
                   >
-                    <span>{label}</span>
-                    {count > 0 ? <span className="orch-seg-count orch-tabular">{count}</span> : null}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                      <span className={statusDotClass(item.run.status)} />
+                      <span className="orch-truncate" style={{ fontWeight: 500 }}>
+                        {item.run.title}
+                      </span>
+                      <span className="orch-pill orch-pill--xs orch-tabular">
+                        {modeLabel(item.run.mode)} · {item.task_counts.accepted}/{item.task_counts.total}
+                      </span>
+                    </span>
+                    <span className="orch-tabular" style={{ fontSize: 12, color: 'var(--muted)', flexShrink: 0 }}>
+                      {item.usage.total_tokens.toLocaleString()} tok ›
+                    </span>
                   </button>
                 ))}
               </div>
-
-              <div className="orch-worktree-meta">
-                {selectedTask?.worktree_key ? <code>{selectedTask.worktree_key}</code> : null}
-                {selectedDispatch ? (
-                  <span className="orch-tabular">
-                    +{selectedDispatch.diff_stats.additions}/-{selectedDispatch.diff_stats.deletions}
-                  </span>
-                ) : (
-                  <span className="orch-tabular">base {detail.run.base_sha.slice(0, 8)}</span>
-                )}
-              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        /* ====================================================================
+           VIEW B: Active Mission Control (Horizontal Worker Strip + Full Stage)
+           ==================================================================== */
+        <>
+          {detail.tasks.length > 0 && (stageView === 'stream' || stageView === 'diff') ? (
+            <div className="orch-worker-strip" role="tablist" aria-label="子 Worker 切换">
+              {detail.tasks.map((task) => {
+                const latestAuthor = [...detail.dispatches]
+                  .reverse()
+                  .find((d) => d.task_id === task.id && d.role === 'author')
+                const eb = latestAuthor ? engineBadge(latestAuthor.engine) : null
+                const isSelected = selectedTaskId === task.id
+                return (
+                  <button
+                    key={task.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    className="orch-worker-tab"
+                    title={task.title}
+                    onClick={() => setSelectedTaskId(task.id)}
+                  >
+                    <span className={statusDotClass(task.status)} />
+                    <span>{task.title}</span>
+                    {eb ? <span className={`${eb.cls} orch-pill--xs`}>{eb.short}</span> : null}
+                    <span className="orch-tabular" style={{ fontSize: 12, color: 'var(--muted)' }}>
+                      {latestAuthor && latestAuthor.diff_stats.files > 0
+                        ? `+${latestAuthor.diff_stats.additions}/-${latestAuthor.diff_stats.deletions}`
+                        : statusLabel(task.status)}
+                    </span>
+                  </button>
+                )
+              })}
             </div>
+          ) : null}
 
-            {/* Unified Floating Approval Strip */}
+          <div className="orch-stage-body">
+            {/* Pending Approvals Strip */}
             {detail.pending_approvals.length > 0 ? (
               <section className="orch-callout orch-callout--warn" aria-label="等待执行确认">
                 {detail.pending_approvals.map((item) => {
                   const aid = item.payload.approval_id || item.interaction_id
                   const eb = engineBadge(item.engine)
                   return (
-                    <div key={item.interaction_id} className="orch-approval-row">
+                    <div key={item.interaction_id} className="orch-row-between">
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div className="orch-row-meta">
                           <span className="orch-pill orch-pill--warn">
@@ -1523,13 +1628,13 @@ export function OrchestratorWorkspace({
                             等待执行确认
                           </span>
                           <strong style={{ color: 'var(--text)' }}>{item.task_title}</strong>
-                          <span className={eb.cls}>{item.model}</span>
+                          <span className={`${eb.cls} orch-pill--xs`}>{item.model}</span>
                         </div>
                         <div className="orch-approval-cmd">
                           {item.payload.summary || item.payload.tool || item.kind}
                         </div>
                       </div>
-                      <div className="orch-main-actions">
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                         <button
                           type="button"
                           className="orch-btn orch-btn--primary orch-btn--sm"
@@ -1561,10 +1666,10 @@ export function OrchestratorWorkspace({
               </section>
             ) : null}
 
-            {/* Inline Contextual Error Banner */}
+            {/* Inline Contextual Error */}
             {error || detail.run.error ? (
               <div className="orch-callout orch-callout--err">
-                <div className="orch-approval-row">
+                <div className="orch-row-between">
                   <span>{error || detail.run.error}</span>
                   {selectedTask ? (
                     <button
@@ -1581,336 +1686,349 @@ export function OrchestratorWorkspace({
               </div>
             ) : null}
 
-            {/* Main Canvas Scroll Body */}
-            <div className="orch-main-body">
-              {detail.run.path_overlaps.length > 0 ? (
-                <div className="orch-callout orch-callout--warn" style={{ margin: 0 }}>
-                  <div className="orch-row-meta">
-                    <AlertTriangle size={14} />
-                    <strong style={{ color: 'var(--text)' }}>
-                      检测到 {detail.run.path_overlaps.length} 处并行路径重叠风险
-                    </strong>
-                    {detail.run.path_overlaps.map((w, idx) => (
-                      <code key={idx}>
-                        {w.pattern_a} ∩ {w.pattern_b}
-                      </code>
-                    ))}
-                  </div>
+            {/* Path Overlap Warning */}
+            {detail.run.path_overlaps.length > 0 ? (
+              <div className="orch-callout orch-callout--warn">
+                <div className="orch-row-meta">
+                  <AlertTriangle size={14} />
+                  <strong style={{ color: 'var(--text)' }}>
+                    检测到 {detail.run.path_overlaps.length} 处并行路径重叠风险
+                  </strong>
+                  {detail.run.path_overlaps.map((w, idx) => (
+                    <code key={idx}>
+                      {w.pattern_a} ∩ {w.pattern_b}
+                    </code>
+                  ))}
                 </div>
-              ) : null}
+              </div>
+            ) : null}
 
-              {/* VIEW 1: LIVE STREAM */}
-              {stageView === 'stream' ? (
-                <div className="orch-stream-wrap">
-                  {taskDispatches.length === 0 && taskReviews.length === 0 ? (
-                    <div className="orch-stream-card">
-                      <div className="orch-stream-who">
-                        <span className="orch-dot orch-dot--running" style={{ marginTop: 0 }} />
-                        <span>等待 Worker 启动执行…</span>
-                      </div>
-                      <p className="orch-stream-text" style={{ color: 'var(--orch-ink-soft)' }}>
-                        {selectedTask?.spec || detail.run.goal}
-                      </p>
+            {/* VIEW 1: LIVE STREAM */}
+            {stageView === 'stream' ? (
+              <div className="orch-stream-wrap">
+                {selectedTask ? (
+                  <div className="orch-row-between" style={{ paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
+                    <div className="orch-row-meta">
+                      <strong style={{ fontSize: 15, color: 'var(--text)' }}>{selectedTask.title}</strong>
+                      <span className={statusPillClass(selectedTask.status)}>
+                        {statusLabel(selectedTask.status)}
+                      </span>
                     </div>
-                  ) : null}
+                    <span className="orch-row-meta orch-tabular">
+                      {selectedTask.worktree_key ? <code>{selectedTask.worktree_key}</code> : null}
+                      <span>base {detail.run.base_sha.slice(0, 8)}</span>
+                    </span>
+                  </div>
+                ) : null}
 
-                  {taskDispatches.map((d) => {
-                    const eb = engineBadge(d.engine)
-                    const isSelected = selectedDispatch?.id === d.id
-                    return (
-                      <article
-                        key={d.id}
-                        className={`orch-stream-card${d.status === 'running' ? ' orch-stream-card--live' : ''}`}
-                        onClick={() => setSelectedDispatchId(d.id)}
-                      >
-                        <div className="orch-stream-head">
-                          <div className="orch-stream-who">
-                            <span>
-                              {d.role === 'reviewer'
-                                ? `盲审 · ${d.model}`
-                                : `Author #${d.attempt} · ${d.model}`}
-                            </span>
-                            <span className={eb.cls}>{eb.label}</span>
-                            <span className={statusPillClass(d.status)}>{statusLabel(d.status)}</span>
-                          </div>
-                          <span className="orch-row-meta orch-tabular">
-                            <span>
-                              +{d.diff_stats.additions}/-{d.diff_stats.deletions}
-                            </span>
-                            <span>·</span>
-                            <span>{d.usage.total_tokens.toLocaleString()} tok</span>
-                            {formatClock(d.started_at) ? <span>· {formatClock(d.started_at)}</span> : null}
+                {taskDispatches.length === 0 && taskReviews.length === 0 ? (
+                  <div className="orch-stream-card">
+                    <div className="orch-row-meta">
+                      <span className="orch-dot orch-dot--running" />
+                      <strong style={{ color: 'var(--text)' }}>等待 Worker 启动执行…</strong>
+                    </div>
+                    <p className="orch-stream-text" style={{ color: 'var(--secondary)' }}>
+                      {selectedTask?.spec || detail.run.goal}
+                    </p>
+                  </div>
+                ) : null}
+
+                {taskDispatches.map((d) => {
+                  const eb = engineBadge(d.engine)
+                  const isSelected = selectedDispatch?.id === d.id
+                  return (
+                    <article
+                      key={d.id}
+                      className={`orch-stream-card${d.status === 'running' ? ' orch-stream-card--live' : ''}`}
+                      onClick={() => setSelectedDispatchId(d.id)}
+                    >
+                      <div className="orch-row-between">
+                        <div className="orch-row-meta">
+                          <strong style={{ color: 'var(--text)' }}>
+                            {d.role === 'reviewer'
+                              ? `盲审 · ${shortModelDisplay(d.model)}`
+                              : `Author #${d.attempt} · ${shortModelDisplay(d.model)}`}
+                          </strong>
+                          <span className={`${eb.cls} orch-pill--xs`}>{eb.short}</span>
+                          <span className={statusPillClass(d.status)}>{statusLabel(d.status)}</span>
+                        </div>
+                        <span className="orch-row-meta orch-tabular">
+                          <span>
+                            +{d.diff_stats.additions}/-{d.diff_stats.deletions}
+                          </span>
+                          <span>·</span>
+                          <span>{d.usage.total_tokens.toLocaleString()} tok</span>
+                          {formatClock(d.started_at) ? <span>· {formatClock(d.started_at)}</span> : null}
+                        </span>
+                      </div>
+
+                      {d.summary ? <p className="orch-stream-text">{d.summary}</p> : null}
+                      {d.error ? (
+                        <div style={{ color: 'var(--status-danger)', fontSize: 12.5 }}>{d.error}</div>
+                      ) : null}
+
+                      {d.checks.map((c, idx) => (
+                        <div key={idx} className="orch-tool-row">
+                          <span className="orch-truncate">$ {c.command}</span>
+                          <span className={`orch-pill orch-pill--xs ${c.passed ? 'orch-pill--ok' : 'orch-pill--err'}`}>
+                            {c.passed ? 'PASS' : 'FAIL'}
                           </span>
                         </div>
+                      ))}
 
-                        {d.summary ? <p className="orch-stream-text">{d.summary}</p> : null}
-                        {d.error ? (
-                          <div style={{ color: 'var(--status-danger)', fontSize: 12.5 }}>{d.error}</div>
-                        ) : null}
+                      {isSelected && d.diff_stats.files > 0 ? (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="orch-btn orch-btn--sm"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedDispatchId(d.id)
+                              setStageView('diff')
+                            }}
+                          >
+                            查看代码 Diff ({d.diff_stats.files} 文件)
+                            <ArrowRight size={12} />
+                          </button>
+                        </div>
+                      ) : null}
+                    </article>
+                  )
+                })}
 
-                        {d.checks.map((c, idx) => (
-                          <div key={idx} className="orch-tool-row">
-                            <span className="orch-truncate">$ {c.command}</span>
-                            <span className={`orch-pill orch-pill--xs ${c.passed ? 'orch-pill--ok' : 'orch-pill--err'}`}>
-                              {c.passed ? 'PASS' : 'FAIL'}
-                            </span>
+                {liveMessages.map((msg) => (
+                  <article key={String(msg.id)} className="orch-stream-card orch-stream-card--live">
+                    <div className="orch-row-between">
+                      <div className="orch-row-meta">
+                        <strong style={{ color: 'var(--text)' }}>
+                          Worker 实时输出 · {shortModelDisplay(selectedDispatch?.model || 'Agent')}
+                        </strong>
+                        <span className="orch-pill orch-pill--running orch-pill--xs">实时流</span>
+                      </div>
+                      <span className="orch-row-meta orch-tabular">{formatClock(msg.created_at)}</span>
+                    </div>
+                    <p className="orch-stream-text">{msg.content}</p>
+                  </article>
+                ))}
+
+                {taskReviews.map((rev) => (
+                  <article key={rev.id} className="orch-stream-card orch-stream-card--review">
+                    <div className="orch-row-between">
+                      <div className="orch-row-meta">
+                        <strong style={{ color: 'var(--text)' }}>第 {rev.round} 轮只读盲审</strong>
+                        <span className={statusPillClass(rev.verdict)}>{statusLabel(rev.verdict)}</span>
+                      </div>
+                      <span className="orch-row-meta orch-tabular">{formatClock(rev.created_at)}</span>
+                    </div>
+                    <p className="orch-stream-text">{rev.summary}</p>
+                    {rev.findings.length > 0 ? (
+                      <div className="orch-finding-list">
+                        {rev.findings.map((f, idx) => (
+                          <div key={idx} className="orch-finding-item">
+                            <div className="orch-row-between">
+                              <div className="orch-row-meta">
+                                <span
+                                  className={`orch-pill orch-pill--xs ${
+                                    f.severity === 'blocker' ? 'orch-pill--err' : 'orch-pill--warn'
+                                  }`}
+                                >
+                                  {f.severity}
+                                </span>
+                                <code>
+                                  {f.path}
+                                  {f.line ? `:${f.line}` : ''}
+                                </code>
+                              </div>
+                              <button
+                                type="button"
+                                className="orch-btn orch-btn--sm"
+                                onClick={() => setStageView('diff')}
+                              >
+                                跳转 Diff 批注
+                                <ArrowRight size={12} />
+                              </button>
+                            </div>
+                            <div style={{ color: 'var(--text)' }}>{f.comment}</div>
+                            {f.suggestion ? <div>建议：{f.suggestion}</div> : null}
                           </div>
                         ))}
+                      </div>
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+            ) : stageView === 'diff' ? (
+              /* VIEW 2: FULL-WIDTH DIFF ANNOTATOR */
+              <div className="orch-diff-wrap">
+                <div className="orch-row-between">
+                  <div className="orch-row-meta">
+                    <span>点击任意代码行左侧「+」添加行级批注，打包发回当前 Worker 定向修订</span>
+                    {taskDispatches.length > 1 ? (
+                      <select
+                        aria-label="切换 Dispatch 版本"
+                        value={selectedDispatchId || ''}
+                        onChange={(e) => setSelectedDispatchId(e.target.value)}
+                        style={{
+                          height: 28,
+                          borderRadius: 7,
+                          border: '1px solid var(--line)',
+                          background: 'var(--panel)',
+                          color: 'var(--text)',
+                          padding: '0 8px',
+                          fontSize: 12,
+                        }}
+                      >
+                        {taskDispatches.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            #{d.attempt} · {shortModelDisplay(d.model)} (+{d.diff_stats.additions}/-{d.diff_stats.deletions})
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
+                  </div>
+                  {unresolvedTaskAnnotations.length > 0 ? (
+                    <button
+                      type="button"
+                      className="orch-btn orch-btn--primary orch-btn--sm"
+                      disabled={busy}
+                      onClick={() => void triggerRedispatch(true)}
+                    >
+                      <MessageSquarePlus size={13} />
+                      携带 {unresolvedTaskAnnotations.length} 条批注退回修订
+                    </button>
+                  ) : (
+                    <span className="orch-pill orch-pill--ok">无未处理批注</span>
+                  )}
+                </div>
 
-                        {isSelected && d.diff_stats.files > 0 ? (
-                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                {diffLoading ? (
+                  <div className="orch-card" style={{ color: 'var(--muted)' }}>
+                    正在从独立 Worktree 索引读取代码 Diff…
+                  </div>
+                ) : parsedDiff.length === 0 ? (
+                  <div className="orch-card" style={{ color: 'var(--muted)' }}>
+                    当前 Dispatch 尚未产生文件改动。
+                  </div>
+                ) : (
+                  <section className="orch-diff-surface">
+                    {parsedDiff.map((row, idx) => {
+                      if (row.kind === 'file') {
+                        return (
+                          <div key={idx} className="orch-diff-file">
+                            {row.text}
+                          </div>
+                        )
+                      }
+                      const lineAnns =
+                        row.lineNo !== null
+                          ? detail.annotations.filter(
+                              (a) =>
+                                a.dispatch_id === selectedDispatchId &&
+                                a.path === row.file &&
+                                a.line === row.lineNo,
+                            )
+                          : []
+                      const isAddingHere =
+                        annotatingLine &&
+                        row.lineNo !== null &&
+                        annotatingLine.file === row.file &&
+                        annotatingLine.line === row.lineNo
+                      return (
+                        <div key={idx}>
+                          <div
+                            className={`orch-diff-line ${row.kind}`}
+                            onClick={() => {
+                              if (row.lineNo !== null) {
+                                setAnnotatingLine({ file: row.file, line: row.lineNo })
+                                setAnnotationDraft('')
+                              }
+                            }}
+                          >
                             <button
                               type="button"
-                              className="orch-btn orch-btn--sm"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setSelectedDispatchId(d.id)
-                                setStageView('diff')
-                              }}
+                              className="orch-diff-plus"
+                              hidden={row.lineNo === null}
+                              aria-label={`在第 ${row.lineNo} 行添加批注`}
                             >
-                              查看代码 Diff ({d.diff_stats.files} 文件)
-                              <ArrowRight size={12} />
+                              +
                             </button>
+                            <span className="orch-diff-ln orch-tabular">{row.lineNo ?? ''}</span>
+                            <span className="orch-diff-text">{row.text}</span>
                           </div>
-                        ) : null}
-                      </article>
-                    )
-                  })}
-
-                  {/* Live Worker Thread Transcript Messages */}
-                  {liveMessages.map((msg) => (
-                    <article key={String(msg.id)} className="orch-stream-card orch-stream-card--live">
-                      <div className="orch-stream-head">
-                        <div className="orch-stream-who">
-                          <span>Worker 实时输出 · {selectedDispatch?.model || 'Agent'}</span>
-                          <span className="orch-pill orch-pill--running orch-pill--xs">线程日志</span>
-                        </div>
-                        <span className="orch-row-meta orch-tabular">
-                          {formatClock(msg.created_at)}
-                        </span>
-                      </div>
-                      <p className="orch-stream-text">{msg.content}</p>
-                    </article>
-                  ))}
-
-                  {/* Blind Review Verdict Cards */}
-                  {taskReviews.map((rev) => (
-                    <article key={rev.id} className="orch-stream-card orch-stream-card--review">
-                      <div className="orch-stream-head">
-                        <div className="orch-stream-who">
-                          <span>第 {rev.round} 轮只读盲审</span>
-                          <span className={statusPillClass(rev.verdict)}>{statusLabel(rev.verdict)}</span>
-                        </div>
-                        <span className="orch-row-meta orch-tabular">
-                          {formatClock(rev.created_at)}
-                        </span>
-                      </div>
-                      <p className="orch-stream-text">{rev.summary}</p>
-                      {rev.findings.length > 0 ? (
-                        <div className="orch-finding-list">
-                          {rev.findings.map((f, idx) => (
-                            <div key={idx} className="orch-finding-item">
-                              <div className="orch-approval-row">
-                                <div className="orch-row-meta">
-                                  <span
-                                    className={`orch-pill orch-pill--xs ${
-                                      f.severity === 'blocker' ? 'orch-pill--err' : 'orch-pill--warn'
-                                    }`}
-                                  >
-                                    {f.severity}
-                                  </span>
-                                  <code>
-                                    {f.path}
-                                    {f.line ? `:${f.line}` : ''}
-                                  </code>
-                                </div>
-                                <button
-                                  type="button"
-                                  className="orch-btn orch-btn--sm"
-                                  onClick={() => setStageView('diff')}
+                          {lineAnns.map((ann) => (
+                            <div key={ann.id} className="orch-inline-note">
+                              <div className="orch-row-between">
+                                <code>
+                                  {ann.path}:{ann.line}
+                                </code>
+                                <span
+                                  className={`orch-pill orch-pill--xs ${
+                                    ann.resolved ? 'orch-pill--ok' : 'orch-pill--warn'
+                                  }`}
                                 >
-                                  跳转 Diff 批注
-                                  <ArrowRight size={12} />
-                                </button>
+                                  {ann.resolved ? '已发回修订' : '待修订'}
+                                </span>
                               </div>
-                              <div>{f.comment}</div>
-                              {f.suggestion ? (
-                                <div style={{ color: 'var(--orch-ink-soft)' }}>建议：{f.suggestion}</div>
-                              ) : null}
+                              <div style={{ fontSize: 13 }}>{ann.body}</div>
                             </div>
                           ))}
-                        </div>
-                      ) : null}
-                    </article>
-                  ))}
-                </div>
-              ) : stageView === 'diff' ? (
-                /* VIEW 2: FIRST-CLASS FULL-WIDTH DIFF ANNOTATOR */
-                <>
-                  <div className="orch-diff-toolbar">
-                    <div className="orch-row-meta">
-                      <span>点击任意代码行左侧「+」直接留行级批注，打包发回当前 Agent 定向修改</span>
-                      {taskDispatches.length > 1 ? (
-                        <label className="orch-inline-select" style={{ minHeight: 28 }}>
-                          <span>版本</span>
-                          <select
-                            value={selectedDispatchId || ''}
-                            onChange={(e) => setSelectedDispatchId(e.target.value)}
-                          >
-                            {taskDispatches.map((d) => (
-                              <option key={d.id} value={d.id}>
-                                #{d.attempt} · {d.model} (+{d.diff_stats.additions}/-{d.diff_stats.deletions})
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : null}
-                    </div>
-
-                    {unresolvedTaskAnnotations.length > 0 ? (
-                      <button
-                        type="button"
-                        className="orch-btn orch-btn--primary orch-btn--sm"
-                        disabled={busy}
-                        onClick={() => void triggerRedispatch(true)}
-                      >
-                        <MessageSquarePlus size={13} />
-                        携带 {unresolvedTaskAnnotations.length} 条批注退回修改
-                      </button>
-                    ) : (
-                      <span className="orch-pill orch-pill--ok">无未处理批注</span>
-                    )}
-                  </div>
-
-                  {diffLoading ? (
-                    <div className="orch-card" style={{ color: 'var(--orch-ink-soft)' }}>
-                      正在从独立 Worktree 索引读取代码 Diff…
-                    </div>
-                  ) : parsedDiff.length === 0 ? (
-                    <div className="orch-card" style={{ color: 'var(--orch-ink-soft)' }}>
-                      当前 Dispatch 尚未产生文件改动。
-                    </div>
-                  ) : (
-                    <section className="orch-diff-surface">
-                      <div className="orch-diff-code">
-                        {parsedDiff.map((row, idx) => {
-                          if (row.kind === 'file') {
-                            return (
-                              <div key={idx} className="orch-diff-file">
-                                {row.text}
-                              </div>
-                            )
-                          }
-                          const lineAnns =
-                            row.lineNo !== null
-                              ? detail.annotations.filter(
-                                  (a) =>
-                                    a.dispatch_id === selectedDispatchId &&
-                                    a.path === row.file &&
-                                    a.line === row.lineNo,
-                                )
-                              : []
-                          const isAddingHere =
-                            annotatingLine &&
-                            row.lineNo !== null &&
-                            annotatingLine.file === row.file &&
-                            annotatingLine.line === row.lineNo
-                          return (
-                            <div key={idx}>
-                              <div
-                                className={`orch-diff-line ${row.kind}`}
-                                onClick={() => {
-                                  if (row.lineNo !== null) {
-                                    setAnnotatingLine({ file: row.file, line: row.lineNo })
-                                    setAnnotationDraft('')
-                                  }
-                                }}
-                              >
+                          {isAddingHere ? (
+                            <div className="orch-inline-note">
+                              <div className="orch-row-between">
+                                <strong>
+                                  在第 {annotatingLine.line} 行添加修订意见（{annotatingLine.file}）
+                                </strong>
                                 <button
                                   type="button"
-                                  className="orch-diff-plus"
-                                  hidden={row.lineNo === null}
-                                  aria-label={`在第 ${row.lineNo} 行添加批注`}
+                                  className="orch-btn orch-btn--ghost orch-btn--sm"
+                                  onClick={() => setAnnotatingLine(null)}
                                 >
-                                  +
+                                  取消
                                 </button>
-                                <span className="orch-diff-ln orch-tabular">{row.lineNo ?? ''}</span>
-                                <span style={{ flex: 1 }}>{row.text}</span>
                               </div>
-                              {lineAnns.map((ann) => (
-                                <div key={ann.id} className="orch-inline-note">
-                                  <div className="orch-approval-row">
-                                    <code>
-                                      {ann.path}:{ann.line}
-                                    </code>
-                                    <span
-                                      className={`orch-pill orch-pill--xs ${
-                                        ann.resolved ? 'orch-pill--ok' : 'orch-pill--warn'
-                                      }`}
-                                    >
-                                      {ann.resolved ? '已发回修订' : '待修订'}
-                                    </span>
-                                  </div>
-                                  <div style={{ fontSize: 13 }}>{ann.body}</div>
-                                </div>
-                              ))}
-                              {isAddingHere ? (
-                                <div className="orch-inline-note">
-                                  <div className="orch-approval-row">
-                                    <strong>
-                                      在第 {annotatingLine.line} 行添加修订意见（{annotatingLine.file}）
-                                    </strong>
-                                    <button
-                                      type="button"
-                                      className="orch-btn orch-btn--ghost orch-btn--sm"
-                                      onClick={() => setAnnotatingLine(null)}
-                                    >
-                                      取消
-                                    </button>
-                                  </div>
-                                  <textarea
-                                    value={annotationDraft}
-                                    onChange={(e) => setAnnotationDraft(e.target.value)}
-                                    onKeyDown={(e) => {
-                                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                                        e.preventDefault()
-                                        void submitAnnotation()
-                                      }
-                                    }}
-                                    placeholder="写下针对这一行的修改要求…"
-                                    autoFocus
-                                  />
-                                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                                    <button
-                                      type="button"
-                                      className="orch-btn orch-btn--primary orch-btn--sm"
-                                      disabled={busy || !annotationDraft.trim()}
-                                      onClick={() => void submitAnnotation()}
-                                    >
-                                      保存批注
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : null}
+                              <textarea
+                                value={annotationDraft}
+                                onChange={(e) => setAnnotationDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                    e.preventDefault()
+                                    void submitAnnotation()
+                                  }
+                                }}
+                                placeholder="写下针对这一行的修改要求…"
+                                autoFocus
+                              />
+                              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                <button
+                                  type="button"
+                                  className="orch-btn orch-btn--primary orch-btn--sm"
+                                  disabled={busy || !annotationDraft.trim()}
+                                  onClick={() => void submitAnnotation()}
+                                >
+                                  保存批注
+                                </button>
+                              </div>
                             </div>
-                          )
-                        })}
-                      </div>
-                    </section>
-                  )}
-                </>
-              ) : stageView === 'overview' ? (
-                /* VIEW 3: RUN OVERVIEW (Plan Gate / Compete Matrix / 3-Stage / SVG DAG) */
-                detail.run.status === 'awaiting_plan_approval' ? (
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </section>
+                )}
+              </div>
+            ) : stageView === 'overview' ? (
+              /* VIEW 3: OVERVIEW (Plan Gate / Compete Matrix / 3-Step / Interactive SVG DAG) */
+              <div className="orch-overview-wrap">
+                {detail.run.status === 'awaiting_plan_approval' ? (
                   <section className="orch-card">
-                    <div className="orch-approval-row">
+                    <div className="orch-row-between">
                       <div>
                         <strong style={{ fontSize: 15 }}>并行拆单计划确认</strong>
                         <div className="orch-row-meta" style={{ marginTop: 3 }}>
                           批准前可调整子任务规格、负责路径（owned_paths）、依赖顺序与模型分工。
                         </div>
                       </div>
-                      <div className="orch-main-actions">
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className="orch-btn orch-btn--sm"
@@ -1973,9 +2091,7 @@ export function OrchestratorWorkspace({
                               value={draft.title}
                               onChange={(e) =>
                                 setPlanDrafts((prev) =>
-                                  prev.map((x, i) =>
-                                    i === idx ? { ...x, title: e.target.value } : x,
-                                  ),
+                                  prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
                                 )
                               }
                             />
@@ -2088,14 +2204,14 @@ export function OrchestratorWorkspace({
                     ))}
                   </section>
                 ) : detail.run.mode === 'compete' && selectedTask ? (
-                  <section style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 960 }}>
+                  <section className="orch-card">
                     <div>
                       <strong style={{ fontSize: 15, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <Trophy size={15} />
                         多模型竞跑对比矩阵
                       </strong>
                       <div className="orch-row-meta" style={{ marginTop: 3 }}>
-                        点击卡片查看该候选 Diff 与行级批注，确认后点击「选定此方案」进入合入预演。
+                        点击卡片查看候选 Diff 与行级批注，确认后点击「选定此方案」进入合入预演。
                       </div>
                     </div>
                     <div className="orch-compete-grid">
@@ -2114,14 +2230,14 @@ export function OrchestratorWorkspace({
                               }}
                             >
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                <div className="orch-approval-row">
-                                  <span className={eb.cls}>{eb.label}</span>
-                                  <span className={statusPillClass(d.status)}>
-                                    {statusLabel(d.status)}
-                                  </span>
+                                <div className="orch-row-between">
+                                  <span className={`${eb.cls} orch-pill--xs`}>{eb.short}</span>
+                                  <span className={statusPillClass(d.status)}>{statusLabel(d.status)}</span>
                                 </div>
-                                <strong style={{ fontSize: 15 }}>{d.model}</strong>
-                                <p className="orch-task-spec">{d.summary || d.error || '正在独立 Worktree 执行…'}</p>
+                                <strong style={{ fontSize: 14.5 }}>{shortModelDisplay(d.model)}</strong>
+                                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--secondary)' }}>
+                                  {d.summary || d.error || '正在独立 Worktree 执行…'}
+                                </p>
                               </div>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                 <div className="orch-stat-grid orch-tabular">
@@ -2166,8 +2282,8 @@ export function OrchestratorWorkspace({
                       .find((d) => d.task_id === t.id && d.role === 'author')
                     const latestRev = [...detail.reviews].reverse().find((r) => r.task_id === t.id)
                     return (
-                      <section className="orch-card" style={{ maxWidth: 920 }}>
-                        <div className="orch-approval-row">
+                      <section className="orch-card">
+                        <div className="orch-row-between">
                           <div>
                             <div className="orch-row-meta">双引擎写审闭环</div>
                             <strong style={{ fontSize: 15 }}>{t.title}</strong>
@@ -2184,7 +2300,7 @@ export function OrchestratorWorkspace({
                             }}
                           >
                             <span className="orch-row-meta">1. 主写实现</span>
-                            <strong>{latestAuthor?.model || t.assigned_author?.model || '默认模型'}</strong>
+                            <strong>{shortModelDisplay(latestAuthor?.model || t.assigned_author?.model || '默认模型')}</strong>
                             <span className="orch-row-meta orch-tabular">
                               {latestAuthor
                                 ? `+${latestAuthor.diff_stats.additions}/-${latestAuthor.diff_stats.deletions} · ${latestAuthor.diff_stats.files} 文件`
@@ -2200,7 +2316,7 @@ export function OrchestratorWorkspace({
                             }}
                           >
                             <span className="orch-row-meta">2. 只读盲审</span>
-                            <strong>{t.assigned_reviewer?.model || '未启用'}</strong>
+                            <strong>{t.assigned_reviewer?.model ? shortModelDisplay(t.assigned_reviewer.model) : '未启用'}</strong>
                             <span className="orch-row-meta orch-tabular">
                               {latestRev
                                 ? `第 ${t.review_round}/${t.max_review_rounds} 轮 · ${statusLabel(latestRev.verdict)}`
@@ -2229,13 +2345,12 @@ export function OrchestratorWorkspace({
                     )
                   })()
                 ) : (
-                  /* Interactive SVG DAG Canvas */
                   <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <div className="orch-approval-row">
+                    <div className="orch-row-between">
                       <div>
                         <strong style={{ fontSize: 15 }}>并行拆单拓扑图（DAG）</strong>
                         <div className="orch-row-meta" style={{ marginTop: 2 }}>
-                          点击任意节点直接进入该 Worker 的实时进展与行级 Diff。
+                          点击任意节点直接进入该 Worker 的实时流与代码 Diff。
                         </div>
                       </div>
                       {detail.run.path_overlaps.length === 0 ? (
@@ -2299,15 +2414,17 @@ export function OrchestratorWorkspace({
                                 setStageView('stream')
                               }}
                             >
-                              <div className="orch-approval-row">
+                              <div className="orch-row-between">
                                 <span className={statusPillClass(task.status)}>
                                   {statusLabel(task.status)}
                                 </span>
                                 {eb ? (
-                                  <span className={eb.cls}>{latestAuthor?.model}</span>
+                                  <span className={`${eb.cls} orch-pill--xs`}>
+                                    {shortModelDisplay(latestAuthor?.model || eb.short)}
+                                  </span>
                                 ) : (
                                   <span className="orch-pill orch-pill--xs">
-                                    {task.assigned_author?.model || '默认模型'}
+                                    {shortModelDisplay(task.assigned_author?.model || '默认')}
                                   </span>
                                 )}
                               </div>
@@ -2338,233 +2455,334 @@ export function OrchestratorWorkspace({
                       </div>
                     </div>
                   </section>
-                )
-              ) : (
-                /* VIEW 4: INTEGRATION & SAFE MERGE */
-                <>
-                  <section className="orch-card" style={{ maxWidth: 860 }}>
-                    <div className="orch-approval-row">
-                      <div>
-                        <strong style={{ fontSize: 15 }}>Integration 沙箱合入预演</strong>
-                        <div className="orch-row-meta" style={{ marginTop: 3 }}>
-                          所有子任务在独立 Integration Worktree 演练三方合并；主工作区在确认前保持洁净未写入。
-                        </div>
+                )}
+              </div>
+            ) : (
+              /* VIEW 4: INTEGRATION & SAFE MERGE */
+              <div className="orch-overview-wrap">
+                <section className="orch-card">
+                  <div className="orch-row-between">
+                    <div>
+                      <strong style={{ fontSize: 15 }}>Integration 沙箱合入预演</strong>
+                      <div className="orch-row-meta" style={{ marginTop: 3 }}>
+                        所有子任务在独立 Integration Worktree 演练三方合并；主工作区在确认前保持零写入。
                       </div>
-                      <button
-                        type="button"
-                        className="orch-btn orch-btn--sm"
-                        disabled={busy}
-                        onClick={() => void triggerIntegrate()}
-                      >
-                        <RefreshCw size={12} />
-                        重新预演
-                      </button>
                     </div>
+                    <button
+                      type="button"
+                      className="orch-btn orch-btn--sm"
+                      disabled={busy}
+                      onClick={() => void triggerIntegrate()}
+                    >
+                      <RefreshCw size={12} />
+                      重新预演
+                    </button>
+                  </div>
 
-                    {!detail.run.integration ? (
-                      <div className="orch-row-meta" style={{ lineHeight: 1.6 }}>
-                        待任务验收完成后将自动演练合并，也可随时点击右上角「重新预演」查看综合 Diff。
+                  {!detail.run.integration ? (
+                    <div className="orch-row-meta" style={{ lineHeight: 1.6 }}>
+                      待任务验收完成后将自动演练合并，也可随时点击右上角「重新预演」查看综合 Diff。
+                    </div>
+                  ) : (
+                    <>
+                      <div className="orch-stat-grid orch-tabular">
+                        <div>
+                          <small>已合入任务</small>
+                          <strong>
+                            {detail.run.integration.integrated_tasks.length} / {detail.tasks.length}
+                          </strong>
+                        </div>
+                        <div>
+                          <small>总变更量</small>
+                          <strong>
+                            +{detail.run.integration.diff_stats.additions}/-
+                            {detail.run.integration.diff_stats.deletions} ({detail.run.integration.diff_stats.files} 文件)
+                          </strong>
+                        </div>
+                        <div>
+                          <small>冲突检查</small>
+                          <strong
+                            style={{
+                              color:
+                                detail.run.integration.conflicts.length === 0
+                                  ? 'var(--status-ok)'
+                                  : 'var(--status-danger)',
+                            }}
+                          >
+                            {detail.run.integration.conflicts.length === 0
+                              ? '零合并冲突'
+                              : `${detail.run.integration.conflicts.length} 处冲突`}
+                          </strong>
+                        </div>
                       </div>
-                    ) : (
-                      <>
-                        <div className="orch-stat-grid orch-tabular">
-                          <div>
-                            <small>已合入任务</small>
-                            <strong>
-                              {detail.run.integration.integrated_tasks.length} / {detail.tasks.length}
-                            </strong>
-                          </div>
-                          <div>
-                            <small>总变更量</small>
-                            <strong>
-                              +{detail.run.integration.diff_stats.additions}/-
-                              {detail.run.integration.diff_stats.deletions} ({detail.run.integration.diff_stats.files} 文件)
-                            </strong>
-                          </div>
-                          <div>
-                            <small>冲突检查</small>
-                            <strong
-                              style={{
-                                color:
-                                  detail.run.integration.conflicts.length === 0
-                                    ? 'var(--status-ok)'
-                                    : 'var(--status-danger)',
-                              }}
-                            >
-                              {detail.run.integration.conflicts.length === 0
-                                ? '零合并冲突'
-                                : `${detail.run.integration.conflicts.length} 处冲突`}
-                            </strong>
-                          </div>
-                        </div>
 
-                        {detail.run.integration.conflicts.length > 0 ? (
-                          <div className="orch-callout orch-callout--err" style={{ margin: 0 }}>
-                            集成冲突：
-                            {detail.run.integration.conflicts
-                              .map((c) => `${c.task_title} (${c.files.join(', ') || c.message})`)
-                              .join('；')}
-                          </div>
+                      {detail.run.integration.conflicts.length > 0 ? (
+                        <div className="orch-callout orch-callout--err">
+                          集成冲突：
+                          {detail.run.integration.conflicts
+                            .map((c) => `${c.task_title} (${c.files.join(', ') || c.message})`)
+                            .join('；')}
+                        </div>
+                      ) : null}
+
+                      {detail.run.integration.checks.map((c, idx) => (
+                        <div key={idx} className="orch-tool-row">
+                          <span className="orch-truncate">$ {c.command}</span>
+                          <span className={`orch-pill orch-pill--xs ${c.passed ? 'orch-pill--ok' : 'orch-pill--err'}`}>
+                            {c.passed ? 'PASS' : 'FAIL'}
+                          </span>
+                        </div>
+                      ))}
+
+                      <div className="orch-row-meta">
+                        {detail.run.integration.merged_branch ? (
+                          <span className="orch-pill orch-pill--ok">
+                            已导出分支：{detail.run.integration.merged_branch}
+                          </span>
                         ) : null}
+                        {detail.run.integration.applied_to_workspace ? (
+                          <span className="orch-pill orch-pill--ok">已安全合入主工作区</span>
+                        ) : null}
+                      </div>
 
-                        {detail.run.integration.checks.map((c, idx) => (
-                          <div key={idx} className="orch-tool-row">
-                            <span className="orch-truncate">$ {c.command}</span>
-                            <span className={`orch-pill orch-pill--xs ${c.passed ? 'orch-pill--ok' : 'orch-pill--err'}`}>
-                              {c.passed ? 'PASS' : 'FAIL'}
-                            </span>
-                          </div>
-                        ))}
+                      <label className="orch-field">
+                        导出本地 Git 分支名（可选）
+                        <input
+                          value={mergeBranch}
+                          onChange={(e) => setMergeBranch(e.target.value)}
+                          placeholder={`orch/${detail.run.id}`}
+                        />
+                      </label>
 
-                        <div className="orch-row-meta">
-                          {detail.run.integration.merged_branch ? (
-                            <span className="orch-pill orch-pill--ok">
-                              已导出分支：{detail.run.integration.merged_branch}
-                            </span>
-                          ) : null}
-                          {detail.run.integration.applied_to_workspace ? (
-                            <span className="orch-pill orch-pill--ok">已安全合入主工作区</span>
-                          ) : null}
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="orch-btn orch-btn--primary"
+                          disabled={busy || detail.run.integration.conflicts.length > 0}
+                          onClick={() => void triggerMerge('branch')}
+                        >
+                          <GitBranch size={13} />
+                          导出为独立 Git 分支
+                        </button>
+                        <button
+                          type="button"
+                          className="orch-btn orch-btn--ink"
+                          disabled={busy || detail.run.integration.conflicts.length > 0}
+                          onClick={() => setMergeConfirmOpen(true)}
+                        >
+                          <GitPullRequestDraft size={13} />
+                          安全合入主工作区
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+
+                {integrationDiffText ? (
+                  <section className="orch-diff-surface">
+                    {parseUnifiedDiff(integrationDiffText).map((row, idx) =>
+                      row.kind === 'file' ? (
+                        <div key={idx} className="orch-diff-file">
+                          {row.text}
                         </div>
-
-                        <label className="orch-field">
-                          导出本地 Git 分支名（可选）
-                          <input
-                            value={mergeBranch}
-                            onChange={(e) => setMergeBranch(e.target.value)}
-                            placeholder={`orch/${detail.run.id}`}
-                          />
-                        </label>
-
-                        <div className="orch-main-actions">
-                          <button
-                            type="button"
-                            className="orch-btn orch-btn--primary"
-                            disabled={busy || detail.run.integration.conflicts.length > 0}
-                            onClick={() => void triggerMerge('branch')}
-                          >
-                            <GitBranch size={13} />
-                            导出为独立 Git 分支
-                          </button>
-                          <button
-                            type="button"
-                            className="orch-btn"
-                            disabled={busy || detail.run.integration.conflicts.length > 0}
-                            onClick={() => setMergeConfirmOpen(true)}
-                          >
-                            <GitPullRequestDraft size={13} />
-                            安全合入主工作区
-                          </button>
+                      ) : (
+                        <div key={idx} className={`orch-diff-line ${row.kind}`}>
+                          <span className="orch-diff-plus" aria-hidden="true" />
+                          <span className="orch-diff-ln orch-tabular">{row.lineNo ?? ''}</span>
+                          <span className="orch-diff-text">{row.text}</span>
                         </div>
-                      </>
+                      ),
                     )}
                   </section>
+                ) : null}
+              </div>
+            )}
+          </div>
 
-                  {integrationDiffText ? (
-                    <section className="orch-diff-surface">
-                      <div className="orch-diff-code">
-                        {parseUnifiedDiff(integrationDiffText).map((row, idx) =>
-                          row.kind === 'file' ? (
-                            <div key={idx} className="orch-diff-file">
-                              {row.text}
-                            </div>
-                          ) : (
-                            <div key={idx} className={`orch-diff-line ${row.kind}`}>
-                              <span className="orch-diff-ln orch-tabular">{row.lineNo ?? ''}</span>
-                              <span style={{ flex: 1 }}>{row.text}</span>
-                            </div>
-                          ),
-                        )}
+          {/* Sticky Bottom Steer / Re-dispatch Dock (Stream View) */}
+          {stageView === 'stream' && selectedTask ? (
+            <div className="orch-steer-dock">
+              <form
+                className="orch-steer-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void triggerRedispatch(true)
+                }}
+              >
+                {openPopover === 'steerModel' ? (
+                  <div className="orch-popover orch-popover--right" role="dialog" aria-label="切换重派模型">
+                    <div className="orch-popover-head">切换新一轮修订模型</div>
+                    <button
+                      type="button"
+                      className="orch-popover-item"
+                      aria-selected={!redispatchModel}
+                      onClick={() => {
+                        setRedispatchModel('')
+                        setOpenPopover(null)
+                      }}
+                    >
+                      <span>沿用当前模型（{shortModelDisplay(selectedTask.assigned_author?.model || '默认')}）</span>
+                      {!redispatchModel ? <Check size={13} /> : null}
+                    </button>
+                    {availableModels.map((m) => (
+                      <button
+                        key={m.value}
+                        type="button"
+                        className="orch-popover-item"
+                        aria-selected={redispatchModel === m.value}
+                        onClick={() => {
+                          setRedispatchModel(m.value)
+                          setOpenPopover(null)
+                        }}
+                      >
+                        <span className="orch-truncate">{m.short}</span>
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{m.engineTag}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <input
+                  className="orch-steer-input"
+                  value={redispatchNote}
+                  onChange={(e) => setRedispatchNote(e.target.value)}
+                  placeholder={
+                    unresolvedTaskAnnotations.length > 0
+                      ? `向当前 Worker 补充要求，或直接发送（将附带 ${unresolvedTaskAnnotations.length} 条批注）…`
+                      : '向当前 Worker 插话纠偏，或切换模型发起新一轮修订…'
+                  }
+                />
+                <button
+                  type="button"
+                  className="orch-btn orch-btn--sm"
+                  data-orch-pop-trigger
+                  onClick={() => setOpenPopover((p) => (p === 'steerModel' ? null : 'steerModel'))}
+                >
+                  <span className="orch-truncate" style={{ maxWidth: 130 }}>
+                    {redispatchModel ? `换 ${shortModelDisplay(redispatchModel)}` : '改派模型'}
+                  </span>
+                </button>
+                <button
+                  type="submit"
+                  className="orch-btn orch-btn--ink orch-btn--sm"
+                  disabled={
+                    busy ||
+                    (!redispatchNote.trim() &&
+                      !redispatchModel &&
+                      unresolvedTaskAnnotations.length === 0)
+                  }
+                >
+                  <Send size={12} />
+                  发送修订
+                </button>
+              </form>
+            </div>
+          ) : null}
+
+          <footer className="orch-foot-bar">
+            <div className="orch-row-meta">
+              <span>独立 Git Worktree 沙箱</span>
+              <span>·</span>
+              <span>
+                主工作区：
+                <strong style={{ color: 'var(--status-ok)', fontWeight: 600 }}>
+                  {detail.run.integration?.applied_to_workspace ? '已确认合入' : '洁净未写入'}
+                </strong>
+              </span>
+            </div>
+            {notice ? <span style={{ color: 'var(--status-info)', fontWeight: 500 }}>{notice}</span> : null}
+          </footer>
+        </>
+      )}
+
+      {/* Slide-over History Drawer (Replaces Permanent 288px Double Sidebar) */}
+      {historyDrawerOpen ? (
+        <div
+          className="orch-scrim"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHistoryDrawerOpen(false)
+          }}
+        >
+          <aside className="orch-drawer" role="dialog" aria-modal="true" aria-label="编排历史记录">
+            <div className="orch-drawer-head">
+              <strong style={{ fontSize: 13.5 }}>编排记录（{projectName}）</strong>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="orch-btn orch-btn--sm" onClick={openComposer}>
+                  <Plus size={12} />
+                  新建
+                </button>
+                <button
+                  type="button"
+                  className="orch-btn orch-btn--ghost orch-btn--sm"
+                  aria-label="关闭历史记录"
+                  onClick={() => setHistoryDrawerOpen(false)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            <div className="orch-drawer-list">
+              {runs.length === 0 ? (
+                <div style={{ padding: '18px 10px', fontSize: 12.5, color: 'var(--muted)' }}>
+                  当前项目暂无编排记录。关闭后直接在中间输入框描述任务即可启动。
+                </div>
+              ) : (
+                runs.map((item) => (
+                  <button
+                    key={item.run.id}
+                    type="button"
+                    className="orch-recent-row"
+                    onClick={() => {
+                      setSelectedRunId(item.run.id)
+                      setComposeMode(false)
+                      setStageView('stream')
+                      setHistoryDrawerOpen(false)
+                      setError('')
+                      setNotice('')
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                        <span className={statusDotClass(item.run.status)} />
+                        <span className="orch-truncate" style={{ fontWeight: 500 }}>
+                          {item.run.title}
+                        </span>
                       </div>
-                    </section>
-                  ) : null}
-                </>
+                      <div className="orch-row-meta orch-tabular">
+                        <span>
+                          {modeLabel(item.run.mode)} · {item.task_counts.accepted}/{item.task_counts.total}
+                        </span>
+                        <span>·</span>
+                        <span>{item.usage.total_tokens.toLocaleString()} tok</span>
+                      </div>
+                    </div>
+                    {item.pending_approvals > 0 ? (
+                      <span className="orch-pill orch-pill--warn orch-pill--xs">
+                        待审 {item.pending_approvals}
+                      </span>
+                    ) : null}
+                  </button>
+                ))
               )}
             </div>
+          </aside>
+        </div>
+      ) : null}
 
-            {/* Sticky Bottom Steer / Follow-up Revision Dock (In Stream View) */}
-            {stageView === 'stream' && selectedTask ? (
-              <div className="orch-steer-dock">
-                <form
-                  className="orch-steer-form"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    void triggerRedispatch(true)
-                  }}
-                >
-                  <input
-                    className="orch-steer-input"
-                    value={redispatchNote}
-                    onChange={(e) => setRedispatchNote(e.target.value)}
-                    placeholder={
-                      unresolvedTaskAnnotations.length > 0
-                        ? `输入补充要求，或直接发送修订（将附带 ${unresolvedTaskAnnotations.length} 条行级批注）…`
-                        : '直接给当前 Worker 发补充要求，或切换模型发起新一轮修订…'
-                    }
-                  />
-                  <label className="orch-inline-select" style={{ minHeight: 30 }}>
-                    <select
-                      aria-label="切换重派模型"
-                      value={redispatchModel}
-                      onChange={(e) => setRedispatchModel(e.target.value)}
-                    >
-                      <option value="">沿用 {selectedTask.assigned_author?.model || '当前模型'}</option>
-                      {availableModels.map((m) => (
-                        <option key={m.value} value={m.value}>
-                          换 {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    type="submit"
-                    className="orch-btn orch-btn--primary orch-btn--sm"
-                    disabled={
-                      busy ||
-                      (!redispatchNote.trim() &&
-                        !redispatchModel &&
-                        unresolvedTaskAnnotations.length === 0)
-                    }
-                  >
-                    <Send size={12} />
-                    发送修订
-                  </button>
-                </form>
-              </div>
-            ) : null}
-
-            <footer className="orch-main-foot">
-              <div className="orch-row-meta">
-                <span>隔离策略：独立 Git Worktree</span>
-                <span>·</span>
-                <span>
-                  主工作区：
-                  <strong style={{ color: 'var(--status-ok)', fontWeight: 600 }}>
-                    {detail.run.integration?.applied_to_workspace ? '已确认合入' : '洁净未写入'}
-                  </strong>
-                </span>
-              </div>
-              {notice ? <span style={{ color: 'var(--status-info)', fontWeight: 500 }}>{notice}</span> : null}
-            </footer>
-          </>
-        )}
-      </main>
-
-      {/* Safe Merge Confirmation Dialog */}
+      {/* Safe Merge Confirmation Modal */}
       {mergeConfirmOpen ? (
         <div
-          className="orch-confirm-backdrop"
+          className="orch-scrim orch-scrim--center"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMergeConfirmOpen(false)
           }}
         >
           <div
-            className="orch-confirm-dialog"
+            className="orch-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="orchMergeConfirmTitle"
           >
-            <div className="orch-approval-row">
+            <div className="orch-modal-head">
               <strong id="orchMergeConfirmTitle" style={{ fontSize: 15 }}>
                 确认合入主工作区
               </strong>
@@ -2577,10 +2795,10 @@ export function OrchestratorWorkspace({
                 <X size={14} />
               </button>
             </div>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--orch-ink-soft)', lineHeight: 1.55 }}>
-              将把 Integration Worktree 中已通过摘要校验的零冲突改动写入当前主工作区。你也可以改选导出到独立 Git 分支再手动合并。
-            </p>
-            <div className="orch-main-actions" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
+            <div className="orch-modal-body">
+              将把 Integration Worktree 中已通过摘要校验的零冲突改动写入当前主工作区。你也可以改选导出到独立 Git 分支再手动合并。按 Esc 可取消。
+            </div>
+            <div className="orch-modal-foot">
               <button
                 type="button"
                 className="orch-btn orch-btn--sm"

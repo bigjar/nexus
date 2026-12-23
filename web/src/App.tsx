@@ -896,6 +896,11 @@ export default function App() {
               projectName={
                 projects.find((p) => p.id === runOptions.workspace_id)?.name || '当前项目'
               }
+              projects={projects.filter((p) => !p.closed).map((p) => ({ id: p.id, name: p.name }))}
+              onSelectProject={(id) => {
+                chatStorage().setItem('agent-project', id)
+                setRunOptions((current) => ({ ...current, workspace_id: id }))
+              }}
               modelInfo={modelInfo}
               onBackToChat={() => setManagementView(null)}
             />
