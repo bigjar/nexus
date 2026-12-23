@@ -13,6 +13,8 @@ pub(crate) mod scheduler;
 
 use crate::Workbench;
 use crate::types::{Permission, id, now};
+use crate::worktrees::ensure_git_repository;
+#[cfg(test)]
 use crate::worktrees::git;
 use anyhow::{Result, ensure};
 use model::*;
@@ -311,11 +313,7 @@ pub async fn create_run(app: Arc<Workbench>, req: CreateRunRequest) -> Result<Va
     )
     .canonicalize()?;
 
-    let base_sha = String::from_utf8(git(&source, &["rev-parse", "HEAD"], None).await?)
-        .map_err(|_| anyhow::anyhow!("无法读取仓库 HEAD，请确认项目已初始化 Git 仓库并有至少一次提交"))?
-        .trim()
-        .to_string();
-    ensure!(!base_sha.is_empty(), "项目 Git HEAD 无效");
+    let base_sha = ensure_git_repository(&source).await?;
 
     let run_id = id("orun");
     let title = req

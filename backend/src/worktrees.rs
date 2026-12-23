@@ -94,6 +94,66 @@ pub async fn create_binding(
     }).await?
 }
 
+/// Ensure `source` is an initialized Git repository with at least one commit,
+/// automatically running `git init` and creating a baseline commit if needed,
+/// and return the resolved `HEAD` commit SHA.
+pub async fn ensure_git_repository(source: &Path) -> Result<String> {
+    if let Ok(out) = git(source, &["rev-parse", "--verify", "HEAD"], None).await {
+        let sha = String::from_utf8(out)?.trim().to_owned();
+        if !sha.is_empty() {
+            return Ok(sha);
+        }
+    }
+
+    ensure!(
+        source.parent().is_some(),
+        "不能在文件系统根目录自动初始化 Git 仓库"
+    );
+    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
+        && let Ok(home_canon) = home.canonicalize()
+    {
+        ensure!(
+            source != home_canon,
+            "不能在用户主目录自动初始化 Git 仓库，请打开具体项目子目录"
+        );
+    }
+
+    let inside_repo = git(source, &["rev-parse", "--is-inside-work-tree"], None)
+        .await
+        .ok()
+        .and_then(|out| String::from_utf8(out).ok())
+        .is_some_and(|s| s.trim() == "true");
+
+    if !inside_repo && git(source, &["init", "-b", "main"], None).await.is_err() {
+        git(source, &["init"], None).await?;
+    }
+
+    git(source, &["add", "-A"], None).await?;
+    git(
+        source,
+        &[
+            "-c",
+            "user.name=NEXUS",
+            "-c",
+            "user.email=nexus@local",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "chore: initialize NEXUS repository",
+        ],
+        None,
+    )
+    .await?;
+
+    let sha = String::from_utf8(git(source, &["rev-parse", "--verify", "HEAD"], None).await?)?
+        .trim()
+        .to_owned();
+    ensure!(!sha.is_empty(), "自动初始化 Git 仓库后仍无法读取有效 HEAD");
+    Ok(sha)
+}
+
 pub async fn ensure_binding(
     app: &Workbench,
     source: &Path,
@@ -106,9 +166,7 @@ pub async fn ensure_binding(
         app.store.entity("worktree_allocation", key)?.is_none(),
         "工作目录分配未确认，禁止自动重试，请核对托管目录"
     );
-    let base = String::from_utf8(git(source, &["rev-parse", "HEAD"], None).await?)?
-        .trim()
-        .to_owned();
+    let base = ensure_git_repository(source).await?;
     app.store.put(
         "worktree_allocation",
         key,
@@ -532,4 +590,43 @@ pub async fn handle(
     }
     app.store.put("worktree_binding", id, item.clone())?;
     Ok(item)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ensure_git_repository, git};
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn ensure_git_repository_auto_inits_empty_and_populated_dirs() -> anyhow::Result<()> {
+        // 1. Completely empty non-git directory
+        let empty = tempdir()?;
+        let empty_path = empty.path().canonicalize()?;
+        let sha1 = ensure_git_repository(&empty_path).await?;
+        assert_eq!(sha1.len(), 40);
+        // Second call is idempotent and returns the same HEAD
+        let sha1_again = ensure_git_repository(&empty_path).await?;
+        assert_eq!(sha1, sha1_again);
+
+        // 2. Non-git directory containing an existing file
+        let populated = tempdir()?;
+        let pop_path = populated.path().canonicalize()?;
+        std::fs::write(pop_path.join("README.md"), "hello nexus\n")?;
+        let sha2 = ensure_git_repository(&pop_path).await?;
+        assert_eq!(sha2.len(), 40);
+        let tracked = String::from_utf8(git(&pop_path, &["ls-files"], None).await?)?;
+        assert!(tracked.lines().any(|line| line == "README.md"));
+
+        // 3. Pre-initialized `git init` directory with unborn HEAD (zero commits)
+        let unborn = tempdir()?;
+        let unborn_path = unborn.path().canonicalize()?;
+        git(&unborn_path, &["init"], None).await?;
+        std::fs::write(unborn_path.join("app.txt"), "draft\n")?;
+        let sha3 = ensure_git_repository(&unborn_path).await?;
+        assert_eq!(sha3.len(), 40);
+        let tracked3 = String::from_utf8(git(&unborn_path, &["ls-files"], None).await?)?;
+        assert!(tracked3.lines().any(|line| line == "app.txt"));
+
+        Ok(())
+    }
 }
